@@ -1,13 +1,19 @@
 package io.github.wfuing.aidiffreview.ui;
 
+import com.intellij.icons.AllIcons;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
+import com.intellij.openapi.fileTypes.FileType;
+import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.ui.ColoredTreeCellRenderer;
 import com.intellij.ui.JBColor;
+import com.intellij.ui.SimpleColoredComponent;
+import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.util.ui.JBUI;
@@ -17,17 +23,32 @@ import io.github.wfuing.aidiffreview.model.FileReviewState;
 import io.github.wfuing.aidiffreview.service.ReviewSessionService;
 import org.jetbrains.annotations.NotNull;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JTree;
+import javax.swing.KeyStroke;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.ToolTipManager;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreeCellRenderer;
+import javax.swing.tree.TreePath;
+import javax.swing.tree.TreeSelectionModel;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -37,45 +58,63 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.RenderingHints;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Agent-oriented review workbench shown in the "Agent Diff Review" tool window.
  *
- * <p>Instead of a plain Git-like file list, pending changes are presented as review cards:
- * a header with progress/summary, primary confirm/cancel actions, and compact per-file cards with
- * file-level Confirm & Save / Cancel actions. Per-hunk actions live only inside the main editor's
- * inline buttons, so the tool window does not duplicate the change list like a Git client.</p>
+ * <p>The pending changes are rendered with a native, Git-like file tree rather than fixed-height
+ * cards. The tool window lists files only (grouped by directory in tree mode, or as a flat list);
+ * hunk/line review stays in the main editor. Row height follows the IDE font, and selecting a
+ * file enables file-level Confirm / Cancel actions without expanding any line-level details.</p>
  */
 public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private static final JBColor SURFACE_ALT = new JBColor(new Color(0xF3F5F8), new Color(0x1E1F22));
-    private static final JBColor CARD_BG = new JBColor(new Color(0xFFFFFF), new Color(0x2B2D30));
+    private static final JBColor LIST_BG = new JBColor(new Color(0xFFFFFF), new Color(0x2B2D30));
     private static final JBColor BORDER = new JBColor(new Color(0xD0D7DE), new Color(0x43454A));
     private static final JBColor MUTED = new JBColor(new Color(0x57606A), new Color(0x9DA7B3));
     private static final JBColor GREEN = new JBColor(new Color(0x1A7F37), new Color(0x3FB950));
     private static final JBColor GREEN_FILL = new JBColor(new Color(0x1F883D), new Color(0x238636));
     private static final JBColor RED = new JBColor(new Color(0xCF222E), new Color(0xF85149));
     private static final JBColor RED_SOFT = new JBColor(new Color(0xFFEBE9), new Color(0x4A2727));
+    private static final JBColor BLUE = new JBColor(new Color(0x0969DA), new Color(0x58A6FF));
     private static final JBColor NEUTRAL_BTN = new JBColor(new Color(0xF6F8FA), new Color(0x323438));
     private static final int WIDE_LAYOUT_MIN_WIDTH = 540;
+    private static final String CARD_EMPTY = "empty";
+    private static final String CARD_TREE = "tree";
 
     private final Project project;
 
     @SuppressWarnings("FieldCanBeLocal")
     private final ReviewSessionService service;
     private final JBLabel statsLabel = new JBLabel();
-    private final JPanel cardsPanel = new JPanel();
+    private final JPanel contentPanel = new JPanel(new CardLayout());
+    private final DefaultMutableTreeNode treeRoot = new DefaultMutableTreeNode();
+    private final JTree fileTree = new JTree(new DefaultTreeModel(treeRoot));
+    private final Map<String, TreePath> filePaths = new HashMap<>();
     private final RoundButton confirmAllButton;
     private final RoundButton cancelAllButton;
+    private final RoundButton confirmFileButton;
+    private final RoundButton cancelFileButton;
     private final RoundButton checkpointButton;
     private final RoundButton syncGitButton;
     private final RoundButton refreshButton;
+    private final RoundButton modeButton;
     private boolean wideLayout;
+    private boolean treeMode = true;
 
     private final Runnable serviceListener = this::reloadFromService;
 
@@ -89,28 +128,41 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
 
         boolean zh = isChinese();
         confirmAllButton = new RoundButton(
-                zh ? "确认保存全部" : "Confirm & Save All",
-                GREEN_FILL, GREEN_FILL, Color.WHITE, true, 7, 14
+                zh ? "确认保存全部" : "Save All",
+                GREEN_FILL, GREEN_FILL, Color.WHITE, true, 6, 11
         );
         cancelAllButton = new RoundButton(
                 zh ? "取消全部" : "Cancel All",
-                RED_SOFT, RED, RED, false, 7, 14
+                RED_SOFT, RED, RED, false, 6, 11
+        );
+        confirmFileButton = new RoundButton(
+                zh ? "确认此文件" : "Save File",
+                NEUTRAL_BTN, GREEN, GREEN, false, 6, 9
+        );
+        cancelFileButton = new RoundButton(
+                zh ? "取消此文件" : "Cancel File",
+                RED_SOFT, RED, RED, false, 6, 9
         );
         checkpointButton = new RoundButton(
-                zh ? "设为基线" : "Set Checkpoint",
-                NEUTRAL_BTN, BORDER, null, false, 5, 10
+                zh ? "设为基线" : "Checkpoint",
+                NEUTRAL_BTN, BORDER, null, false, 5, 9
         );
         syncGitButton = new RoundButton(
-                zh ? "同步 Git 改动" : "Sync Git Changes",
-                NEUTRAL_BTN, BORDER, null, false, 5, 10
+                zh ? "同步 Git" : "Sync Git",
+                NEUTRAL_BTN, BORDER, null, false, 5, 9
         );
         refreshButton = new RoundButton(
                 zh ? "刷新" : "Refresh",
-                NEUTRAL_BTN, BORDER, null, false, 5, 10
+                NEUTRAL_BTN, BORDER, null, false, 5, 9
+        );
+        modeButton = new RoundButton(
+                modeButtonLabel(zh),
+                NEUTRAL_BTN, BORDER, null, false, 5, 9
         );
 
+        configureFileTree();
         add(buildHeader(zh), BorderLayout.NORTH);
-        add(buildScrollableCards(), BorderLayout.CENTER);
+        add(buildContent(zh), BorderLayout.CENTER);
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent event) {
@@ -126,49 +178,39 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     }
 
     private JComponent buildHeader(boolean zh) {
-        JPanel wrapper = new JPanel(new BorderLayout(0, 10));
+        JPanel wrapper = new JPanel(new BorderLayout(0, 8));
         wrapper.setOpaque(false);
-        wrapper.setBorder(JBUI.Borders.empty(14, 14, 8, 14));
+        wrapper.setBorder(JBUI.Borders.empty(10, 12, 7, 12));
 
-        JPanel titleRow = new JPanel(new BorderLayout(10, 0));
+        JPanel titleRow = new JPanel(new BorderLayout(8, 0));
         titleRow.setOpaque(false);
-        JPanel titles = new JPanel();
-        titles.setOpaque(false);
-        titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
-
         JBLabel title = new JBLabel("Agent Diff Review");
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 19f));
-        JBLabel subtitle = new JBLabel(zh
-                ? "审查 Agent 的代码改动 · 逐项确认保存，或取消后恢复原内容"
-                : "Review agent edits · confirm and save each change, or cancel it");
-        subtitle.setFont(subtitle.getFont().deriveFont(12f));
-        subtitle.setForeground(MUTED);
-        titles.add(title);
-        titles.add(Box.createVerticalStrut(3));
-        titles.add(subtitle);
-
+        title.setFont(title.getFont().deriveFont(Font.BOLD, 16f));
         statsLabel.setFont(statsLabel.getFont().deriveFont(Font.PLAIN, 12f));
         statsLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-        titleRow.add(titles, BorderLayout.CENTER);
-        titleRow.add(statsLabel, BorderLayout.EAST);
+        titleRow.add(title, BorderLayout.WEST);
+        titleRow.add(statsLabel, BorderLayout.CENTER);
 
         JPanel actions = new JPanel();
         actions.setOpaque(false);
         actions.setLayout(new BoxLayout(actions, BoxLayout.Y_AXIS));
 
-        JPanel primaryRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        JPanel primaryRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         primaryRow.setOpaque(false);
+        primaryRow.add(confirmFileButton);
+        primaryRow.add(cancelFileButton);
         primaryRow.add(confirmAllButton);
         primaryRow.add(cancelAllButton);
 
-        JPanel secondaryRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        JPanel secondaryRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         secondaryRow.setOpaque(false);
         secondaryRow.add(checkpointButton);
         secondaryRow.add(syncGitButton);
         secondaryRow.add(refreshButton);
+        secondaryRow.add(modeButton);
 
         actions.add(primaryRow);
-        actions.add(Box.createVerticalStrut(7));
+        actions.add(Box.createVerticalStrut(5));
         actions.add(secondaryRow);
 
         wrapper.add(titleRow, BorderLayout.NORTH);
@@ -176,24 +218,134 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         return wrapper;
     }
 
-    private JComponent buildScrollableCards() {
-        cardsPanel.setOpaque(false);
-        cardsPanel.setLayout(new BoxLayout(cardsPanel, BoxLayout.Y_AXIS));
-        cardsPanel.setBorder(JBUI.Borders.empty(4, 14, 18, 14));
+    private JComponent buildContent(boolean zh) {
+        JPanel empty = buildEmptyState(zh);
+
+        fileTree.setRootVisible(false);
+        fileTree.setShowsRootHandles(true);
+        fileTree.setToggleClickCount(1);
+        fileTree.setRowHeight(0);
+        fileTree.setBackground(LIST_BG);
+        fileTree.setCellRenderer(new ReviewTreeCellRenderer());
+        fileTree.setBorder(JBUI.Borders.empty(5, 7, 10, 7));
+        fileTree.setScrollsOnExpand(true);
+        fileTree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
+        ToolTipManager.sharedInstance().registerComponent(fileTree);
 
         JBScrollPane scroll = new JBScrollPane(
-                cardsPanel,
+                fileTree,
                 ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
-                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED
         );
         scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setOpaque(false);
-        scroll.getViewport().setOpaque(false);
+        scroll.getViewport().setBackground(LIST_BG);
         scroll.getVerticalScrollBar().setUnitIncrement(18);
-        return scroll;
+
+        contentPanel.setOpaque(false);
+        contentPanel.add(empty, CARD_EMPTY);
+        contentPanel.add(scroll, CARD_TREE);
+        return contentPanel;
+    }
+
+    private void configureFileTree() {
+        fileTree.addTreeSelectionListener(event -> updateSelectedFileActions());
+        fileTree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 2) {
+                    int row = fileTree.getRowForLocation(event.getX(), event.getY());
+                    FileReviewState state = fileAtRow(row);
+                    if (state != null) {
+                        openFile(state);
+                    }
+                }
+            }
+
+            @Override
+            public void mousePressed(MouseEvent event) {
+                maybeShowFileMenu(event);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                maybeShowFileMenu(event);
+            }
+        });
+        fileTree.getInputMap(JComponent.WHEN_FOCUSED).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "agentDiffReview.openSelectedFile");
+        fileTree.getActionMap().put("agentDiffReview.openSelectedFile", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                FileReviewState state = selectedFileState();
+                if (state != null) {
+                    openFile(state);
+                }
+            }
+        });
+    }
+
+    private void maybeShowFileMenu(MouseEvent event) {
+        if (!event.isPopupTrigger()) {
+            return;
+        }
+        int row = fileTree.getRowForLocation(event.getX(), event.getY());
+        if (row < 0) {
+            return;
+        }
+        fileTree.setSelectionRow(row);
+        FileReviewState state = fileAtRow(row);
+        if (state == null) {
+            return;
+        }
+        boolean zh = isChinese();
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem open = new JMenuItem(zh ? "打开文件" : "Open File");
+        open.addActionListener(e -> openFile(state));
+        JMenuItem diff = new JMenuItem(zh ? "并排对比" : "Open Side-by-Side Diff");
+        diff.addActionListener(e -> DiffViewerUtil.openSideBySideDiff(project, state));
+        JMenuItem confirm = new JMenuItem(zh ? "确认此文件" : "Save File");
+        confirm.addActionListener(e -> {
+            if (service != null) {
+                service.acceptFile(state.getFilePath());
+            }
+        });
+        JMenuItem cancel = new JMenuItem(zh ? "取消此文件" : "Cancel File");
+        cancel.addActionListener(e -> {
+            if (service != null) {
+                service.rejectFile(state.getFilePath());
+            }
+        });
+        menu.add(open);
+        menu.add(diff);
+        menu.addSeparator();
+        menu.add(confirm);
+        menu.add(cancel);
+        menu.show(fileTree, event.getX(), event.getY());
     }
 
     private void wireTopActions() {
+        confirmFileButton.setToolTipText(isChinese()
+                ? "确认保存树中选中的待审文件"
+                : "Confirm and save the selected pending file");
+        cancelFileButton.setToolTipText(isChinese()
+                ? "取消树中选中的待审文件并恢复 baseline"
+                : "Cancel the selected pending file and restore its baseline");
+        modeButton.setToolTipText(treeMode
+                ? (isChinese() ? "切换为平铺文件列表" : "Switch to flat file list")
+                : (isChinese() ? "切换为按目录分组的文件树" : "Switch to directory tree"));
+
+        confirmFileButton.addActionListener(e -> {
+            FileReviewState state = selectedFileState();
+            if (state != null && service != null) {
+                service.acceptFile(state.getFilePath());
+            }
+        });
+        cancelFileButton.addActionListener(e -> {
+            FileReviewState state = selectedFileState();
+            if (state != null && service != null) {
+                service.rejectFile(state.getFilePath());
+            }
+        });
         confirmAllButton.addActionListener(e -> {
             if (service != null) {
                 service.acceptAll();
@@ -231,6 +383,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 manager.refreshAll();
             }
         });
+        modeButton.addActionListener(e -> setTreeMode(!treeMode));
     }
 
     private void reloadFromService() {
@@ -263,21 +416,11 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                         + (zh ? "全部已处理" : "all clear") + "</span></html>");
             }
 
-            cardsPanel.removeAll();
-            boolean wide = getWidth() >= WIDE_LAYOUT_MIN_WIDTH;
-            wideLayout = wide;
-            if (!hasChanges) {
-                cardsPanel.add(Box.createVerticalStrut(26));
-                cardsPanel.add(buildEmptyState(zh));
-                cardsPanel.add(Box.createVerticalGlue());
-            } else if (service != null) {
-                for (FileReviewState state : states) {
-                    cardsPanel.add(wide ? buildFileCard(state, zh) : buildCompactFileCard(state));
-                    cardsPanel.add(Box.createVerticalStrut(10));
-                }
-            }
-            cardsPanel.revalidate();
-            cardsPanel.repaint();
+            rebuildTreeModel(states);
+            ((CardLayout) contentPanel.getLayout()).show(contentPanel, hasChanges ? CARD_TREE : CARD_EMPTY);
+            updateSelectedFileActions();
+            contentPanel.revalidate();
+            contentPanel.repaint();
         };
         if (ApplicationManager.getApplication().isDispatchThread()) {
             task.run();
@@ -286,14 +429,145 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         }
     }
 
-    private JComponent buildEmptyState(boolean zh) {
-        RoundedPanel card = new RoundedPanel(CARD_BG, BORDER, 14);
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setBorder(JBUI.Borders.empty(26, 24));
-        card.setAlignmentX(CENTER_ALIGNMENT);
+    private void rebuildTreeModel(List<FileReviewState> states) {
+        String selectedPath = selectedFilePath();
+        fileTree.clearSelection();
+        treeRoot.removeAllChildren();
+        filePaths.clear();
+        if (treeMode) {
+            Map<String, DefaultMutableTreeNode> directories = new LinkedHashMap<>();
+            for (FileReviewState state : states) {
+                String relative = state.getRelativePath().replace('\\', '/');
+                while (relative.startsWith("/")) {
+                    relative = relative.substring(1);
+                }
+                String[] parts = relative.split("/");
+                if (parts.length == 0 || parts[0].isEmpty()) {
+                    continue;
+                }
+                DefaultMutableTreeNode parent = treeRoot;
+                StringBuilder directoryPath = new StringBuilder();
+                for (int i = 0; i < parts.length - 1; i++) {
+                    if (directoryPath.length() > 0) {
+                        directoryPath.append('/');
+                    }
+                    directoryPath.append(parts[i]);
+                    String key = directoryPath.toString();
+                    DefaultMutableTreeNode directory = directories.get(key);
+                    if (directory == null) {
+                        directory = new DefaultMutableTreeNode(new DirectoryNode(parts[i], key));
+                        directories.put(key, directory);
+                        parent.add(directory);
+                    }
+                    parent = directory;
+                }
+                parent.add(new DefaultMutableTreeNode(new FileNode(state), false));
+            }
+            sortTree(treeRoot);
+        } else {
+            for (FileReviewState state : states) {
+                treeRoot.add(new DefaultMutableTreeNode(new FileNode(state), false));
+            }
+        }
+        ((DefaultTreeModel) fileTree.getModel()).nodeStructureChanged(treeRoot);
+        TreePath rootPath = new TreePath(treeRoot);
+        fileTree.expandPath(rootPath);
+        for (int row = 0; row < fileTree.getRowCount(); row++) {
+            fileTree.expandRow(row);
+        }
+        indexFilePaths(treeRoot, rootPath);
+        if (selectedPath != null) {
+            TreePath restored = filePaths.get(selectedPath);
+            if (restored != null) {
+                fileTree.setSelectionPath(restored);
+                fileTree.scrollPathToVisible(restored);
+            }
+        }
+    }
+
+    private static void sortTree(DefaultMutableTreeNode node) {
+        List<DefaultMutableTreeNode> children = new ArrayList<>();
+        for (int i = 0; i < node.getChildCount(); i++) {
+            children.add((DefaultMutableTreeNode) node.getChildAt(i));
+        }
+        children.sort(Comparator
+                .comparingInt((DefaultMutableTreeNode child) -> child.getUserObject() instanceof DirectoryNode ? 0 : 1)
+                .thenComparing(child -> nodeDisplayName(child).toLowerCase(Locale.ROOT)));
+        node.removeAllChildren();
+        for (DefaultMutableTreeNode child : children) {
+            node.add(child);
+            sortTree(child);
+        }
+    }
+
+    private static String nodeDisplayName(DefaultMutableTreeNode node) {
+        Object userObject = node.getUserObject();
+        if (userObject instanceof DirectoryNode) {
+            return ((DirectoryNode) userObject).name;
+        }
+        if (userObject instanceof FileNode) {
+            return baseFileName(((FileNode) userObject).state);
+        }
+        return String.valueOf(userObject);
+    }
+
+    private void indexFilePaths(DefaultMutableTreeNode node, TreePath path) {
+        Object userObject = node.getUserObject();
+        if (userObject instanceof FileNode) {
+            filePaths.put(((FileNode) userObject).state.getFilePath(), path);
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            DefaultMutableTreeNode child = (DefaultMutableTreeNode) node.getChildAt(i);
+            indexFilePaths(child, path.pathByAddingChild(child));
+        }
+    }
+
+    private void updateSelectedFileActions() {
+        boolean selected = selectedFileState() != null;
+        confirmFileButton.setEnabled(selected);
+        cancelFileButton.setEnabled(selected);
+    }
+
+    private FileReviewState selectedFileState() {
+        TreePath selection = fileTree.getSelectionPath();
+        if (selection == null) {
+            return null;
+        }
+        Object node = selection.getLastPathComponent();
+        if (node instanceof DefaultMutableTreeNode) {
+            Object userObject = ((DefaultMutableTreeNode) node).getUserObject();
+            if (userObject instanceof FileNode) {
+                return ((FileNode) userObject).state;
+            }
+        }
+        return null;
+    }
+
+    private String selectedFilePath() {
+        FileReviewState state = selectedFileState();
+        return state != null ? state.getFilePath() : null;
+    }
+
+    private FileReviewState fileAtRow(int row) {
+        if (row < 0) {
+            return null;
+        }
+        TreePath path = fileTree.getPathForRow(row);
+        if (path == null || !(path.getLastPathComponent() instanceof DefaultMutableTreeNode)) {
+            return null;
+        }
+        Object userObject = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+        return userObject instanceof FileNode ? ((FileNode) userObject).state : null;
+    }
+
+    private JPanel buildEmptyState(boolean zh) {
+        JPanel empty = new JPanel();
+        empty.setOpaque(false);
+        empty.setLayout(new BoxLayout(empty, BoxLayout.Y_AXIS));
+        empty.setBorder(JBUI.Borders.empty(32, 24));
 
         JBLabel icon = new JBLabel("✦", SwingConstants.CENTER);
-        icon.setFont(icon.getFont().deriveFont(Font.BOLD, 26f));
+        icon.setFont(icon.getFont().deriveFont(Font.BOLD, 24f));
         icon.setForeground(GREEN);
         icon.setAlignmentX(CENTER_ALIGNMENT);
 
@@ -301,10 +575,10 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         title.setFont(title.getFont().deriveFont(Font.BOLD, 15f));
         title.setAlignmentX(CENTER_ALIGNMENT);
 
-        JBLabel body = new JBLabel("<html><div style='text-align:center;width:340px;color:#8B949E'>"
+        JBLabel body = new JBLabel("<html><div style='text-align:center;width:300px;color:#8B949E'>"
                 + (zh
-                ? "还没有待确认的改动。<br>运行 Codex、Claude Code 等工具后，改动会自动出现在这里；<br>每一个改动块都可以单独确认保存或取消。"
-                : "No pending changes yet.<br>Run Codex, Claude Code, or another agent; edits appear here automatically.<br>Confirm or cancel each hunk separately.")
+                ? "还没有待确认的改动。<br>运行 Codex、Claude Code 等工具后，文件会自动列在这里；<br>点击文件后，在主编辑器按变更块确认或撤回。"
+                : "No pending changes yet.<br>Run Codex, Claude Code, or another agent; changed files appear here automatically.<br>Open a file and confirm or cancel each change block in the main editor.")
                 + "</div></html>");
         body.setFont(body.getFont().deriveFont(12f));
         body.setAlignmentX(CENTER_ALIGNMENT);
@@ -333,140 +607,85 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         buttons.add(sync);
         buttons.add(checkpoint);
 
-        card.add(icon);
-        card.add(Box.createVerticalStrut(6));
-        card.add(title);
-        card.add(Box.createVerticalStrut(8));
-        card.add(body);
-        card.add(Box.createVerticalStrut(14));
-        card.add(buttons);
-        card.setMaximumSize(new Dimension(430, card.getPreferredSize().height));
-        return card;
-    }
-
-    private JComponent buildFileCard(FileReviewState state, boolean zh) {
-        RoundedPanel card = new RoundedPanel(CARD_BG, BORDER, 14);
-        card.setLayout(new BorderLayout(0, 9));
-        card.setBorder(JBUI.Borders.empty(12, 12, 11, 12));
-        card.setAlignmentX(LEFT_ALIGNMENT);
-
-        card.add(buildFileHeader(state, zh), BorderLayout.NORTH);
-        card.add(buildFileFooter(state, zh), BorderLayout.SOUTH);
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
-        return card;
+        empty.add(icon);
+        empty.add(Box.createVerticalStrut(6));
+        empty.add(title);
+        empty.add(Box.createVerticalStrut(8));
+        empty.add(body);
+        empty.add(Box.createVerticalStrut(14));
+        empty.add(buttons);
+        return empty;
     }
 
     /**
-     * Narrow tool-window card: only the base file name is shown (no directory). File status,
-     * counts, full relative path and actions are revealed automatically when the tool window
-     * becomes wide enough.
+     * Width-driven row detail: compact file names only when narrow; wide rows append status,
+     * +/- line totals and hunk count. Tree rows always show the basename under their directory.
      */
-    private JComponent buildCompactFileCard(FileReviewState state) {
-        RoundedPanel card = new RoundedPanel(CARD_BG, BORDER, 11);
-        card.setLayout(new BorderLayout());
-        card.setBorder(JBUI.Borders.empty(9, 11));
-        card.setAlignmentX(LEFT_ALIGNMENT);
-        JBLabel name = new JBLabel(baseFileName(state));
-        name.setFont(name.getFont().deriveFont(Font.BOLD, 12f));
-        name.setToolTipText(state.getFilePath());
-        card.add(name, BorderLayout.CENTER);
-        card.setToolTipText(state.getFilePath());
-        card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        card.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                if (javax.swing.SwingUtilities.isLeftMouseButton(event)) {
-                    openFile(state);
-                }
-            }
-        });
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
-        return card;
-    }
-
-    private static String baseFileName(FileReviewState state) {
-        String relativePath = state.getRelativePath();
-        int slash = Math.max(relativePath.lastIndexOf('/'), relativePath.lastIndexOf('\\'));
-        return slash >= 0 ? relativePath.substring(slash + 1) : relativePath;
-    }
-
     void applyResponsiveLayout(int width) {
         boolean wide = width >= WIDE_LAYOUT_MIN_WIDTH;
         if (wide == wideLayout) {
             return;
         }
         wideLayout = wide;
+        fileTree.repaint();
+    }
+
+    /** Switches between directory tree (default) and flat file list while preserving selection. */
+    void setTreeMode(boolean enabled) {
+        if (treeMode == enabled) {
+            return;
+        }
+        treeMode = enabled;
+        boolean zh = isChinese();
+        modeButton.setText(modeButtonLabel(zh));
+        modeButton.setToolTipText(treeMode
+                ? (zh ? "切换为平铺文件列表" : "Switch to flat file list")
+                : (zh ? "切换为按目录分组的文件树" : "Switch to directory tree"));
         reloadFromService();
     }
 
-    private JComponent buildFileHeader(FileReviewState state, boolean zh) {
-        JPanel header = new JPanel(new BorderLayout(8, 0));
-        header.setOpaque(false);
-
-        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        left.setOpaque(false);
-        JBLabel badge = new JBLabel(changeBadge(state.getChangeKind(), zh));
-        badge.setFont(badge.getFont().deriveFont(Font.BOLD, 11f));
-        badge.setForeground(state.getChangeKind() == ChangeKind.ADDED ? GREEN
-                : state.getChangeKind() == ChangeKind.DELETED ? RED : new JBColor(new Color(0x0969DA), new Color(0x58A6FF)));
-        badge.setBorder(JBUI.Borders.empty(1, 5));
-        badge.setOpaque(true);
-        badge.setBackground(state.getChangeKind() == ChangeKind.ADDED
-                ? new JBColor(new Color(0xDAFBE1), new Color(0x1B4721))
-                : state.getChangeKind() == ChangeKind.DELETED
-                ? RED_SOFT
-                : new JBColor(new Color(0xDDF4FF), new Color(0x1F3A5F)));
-
-        JBLabel path = new JBLabel(state.getRelativePath());
-        path.setFont(path.getFont().deriveFont(Font.BOLD, 13f));
-        path.setToolTipText(state.getFilePath());
-        left.add(badge);
-        left.add(path);
-
-        JBLabel stats = new JBLabel("<html><span style='color:#2DA44E'>+" + state.getTotalAddedLines()
-                + "</span> &nbsp;<span style='color:#E5534B'>-" + state.getTotalDeletedLines() + "</span>"
-                + " &nbsp;<span style='color:#8B949E'>"
-                + (zh ? state.getHunks().size() + " 处" : state.getHunks().size() + " hunk(s)")
-                + "</span></html>");
-        stats.setFont(stats.getFont().deriveFont(Font.BOLD, 12f));
-        header.add(left, BorderLayout.CENTER);
-        header.add(stats, BorderLayout.EAST);
-        return header;
+    private String modeButtonLabel(boolean zh) {
+        return treeMode ? (zh ? "平铺" : "Flat") : (zh ? "树状" : "Tree");
     }
 
-    private JComponent buildFileFooter(FileReviewState state, boolean zh) {
-        JPanel footer = new JPanel(new BorderLayout(6, 0));
-        footer.setOpaque(false);
+    JTree getFileTree() {
+        return fileTree;
+    }
 
-        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-        left.setOpaque(false);
-        RoundButton open = new RoundButton(zh ? "打开文件" : "Open", NEUTRAL_BTN, BORDER, null, false, 4, 9);
-        open.addActionListener(e -> openFile(state));
-        RoundButton diff = new RoundButton(zh ? "并排对比" : "Diff", NEUTRAL_BTN, BORDER, null, false, 4, 9);
-        diff.addActionListener(e -> DiffViewerUtil.openSideBySideDiff(project, state));
-        left.add(open);
-        left.add(diff);
+    boolean selectFile(String path) {
+        TreePath pathInTree = filePaths.get(path);
+        if (pathInTree == null) {
+            return false;
+        }
+        fileTree.setSelectionPath(pathInTree);
+        fileTree.scrollPathToVisible(pathInTree);
+        return true;
+    }
 
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
-        right.setOpaque(false);
-        RoundButton confirmFile = new RoundButton(zh ? "确认此文件" : "Save File", NEUTRAL_BTN, GREEN, GREEN, false, 4, 9);
-        confirmFile.addActionListener(e -> {
-            if (service != null) {
-                service.acceptFile(state.getFilePath());
+    /** Renders every visible row through the real cell renderer; used by the UI regression tests. */
+    List<String> displayedRowTexts() {
+        List<String> texts = new ArrayList<>();
+        TreeCellRenderer renderer = fileTree.getCellRenderer();
+        for (int row = 0; row < fileTree.getRowCount(); row++) {
+            TreePath path = fileTree.getPathForRow(row);
+            Object value = path.getLastPathComponent();
+            Component component = renderer.getTreeCellRendererComponent(
+                    fileTree,
+                    value,
+                    fileTree.isRowSelected(row),
+                    fileTree.isExpanded(path),
+                    fileTree.getModel().isLeaf(value),
+                    row,
+                    false
+            );
+            if (component instanceof SimpleColoredComponent) {
+                CharSequence text = ((SimpleColoredComponent) component).getCharSequence(false);
+                texts.add(text != null ? text.toString() : "");
+            } else {
+                texts.add(String.valueOf(component));
             }
-        });
-        RoundButton cancelFile = new RoundButton(zh ? "取消此文件" : "Cancel File", RED_SOFT, RED, RED, false, 4, 9);
-        cancelFile.addActionListener(e -> {
-            if (service != null) {
-                service.rejectFile(state.getFilePath());
-            }
-        });
-        right.add(confirmFile);
-        right.add(cancelFile);
-
-        footer.add(left, BorderLayout.WEST);
-        footer.add(right, BorderLayout.EAST);
-        return footer;
+        }
+        return texts;
     }
 
     private void openFile(FileReviewState state) {
@@ -478,6 +697,12 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         int line = state.getHunks().isEmpty() ? 0 : Math.max(0, state.getHunks().get(0).getCurrentStartLine());
         OpenFileDescriptor descriptor = new OpenFileDescriptor(project, file, line, 0);
         FileEditorManager.getInstance(project).openTextEditor(descriptor, true);
+    }
+
+    private static String baseFileName(FileReviewState state) {
+        String relativePath = state.getRelativePath();
+        int slash = Math.max(relativePath.lastIndexOf('/'), relativePath.lastIndexOf('\\'));
+        return slash >= 0 ? relativePath.substring(slash + 1) : relativePath;
     }
 
     private static String changeBadge(ChangeKind kind, boolean zh) {
@@ -501,36 +726,82 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         }
     }
 
-    /** Rounded card surface that stays opaque while its children remain transparent. */
-    private static final class RoundedPanel extends JPanel {
-        private final Color fill;
-        private final Color border;
-        private final int arc;
-
-        private RoundedPanel(Color fill, Color border, int arc) {
-            this.fill = fill;
-            this.border = border;
-            this.arc = arc;
-            setOpaque(false);
-        }
-
+    /** Native IDE tree renderer: one variable-height row per directory or file. */
+    private final class ReviewTreeCellRenderer extends ColoredTreeCellRenderer {
         @Override
-        protected void paintComponent(Graphics graphics) {
-            Graphics2D g = (Graphics2D) graphics.create();
-            try {
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(fill);
-                g.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
-                g.setColor(border);
-                g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
-            } finally {
-                g.dispose();
+        public void customizeCellRenderer(
+                @NotNull JTree tree,
+                Object value,
+                boolean selected,
+                boolean expanded,
+                boolean leaf,
+                int row,
+                boolean hasFocus
+        ) {
+            setIcon(null);
+            setToolTipText(null);
+            Object userObject = value instanceof DefaultMutableTreeNode
+                    ? ((DefaultMutableTreeNode) value).getUserObject()
+                    : value;
+            if (userObject instanceof DirectoryNode) {
+                DirectoryNode directory = (DirectoryNode) userObject;
+                setIcon(AllIcons.Nodes.Folder);
+                append(directory.name + "/", new SimpleTextAttributes(SimpleTextAttributes.STYLE_BOLD, MUTED));
+                setToolTipText(directory.path);
+                return;
             }
-            super.paintComponent(graphics);
+            if (!(userObject instanceof FileNode)) {
+                append(String.valueOf(value), SimpleTextAttributes.REGULAR_ATTRIBUTES);
+                return;
+            }
+            FileReviewState state = ((FileNode) userObject).state;
+            setIcon(fileIcon(state));
+            boolean zh = isChinese();
+            String label = treeMode || !wideLayout ? baseFileName(state) : state.getRelativePath();
+            SimpleTextAttributes nameAttributes = new SimpleTextAttributes(
+                    SimpleTextAttributes.STYLE_BOLD,
+                    state.getChangeKind() == ChangeKind.ADDED ? GREEN
+                            : state.getChangeKind() == ChangeKind.DELETED ? RED : BLUE
+            );
+            append(label, nameAttributes);
+            if (wideLayout) {
+                append("  " + changeBadge(state.getChangeKind(), zh), SimpleTextAttributes.GRAYED_ATTRIBUTES);
+                append("  +" + state.getTotalAddedLines(),
+                        new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, GREEN));
+                append("  -" + state.getTotalDeletedLines(),
+                        new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, RED));
+                append("  " + (zh ? state.getHunks().size() + " 处" : state.getHunks().size() + " hunk(s)"),
+                        SimpleTextAttributes.GRAYED_ATTRIBUTES);
+            }
+            setToolTipText(state.getFilePath());
         }
     }
 
-    /** Small modern rounded button with hover state, avoiding native Look&Feel button chrome. */
+    private static Icon fileIcon(FileReviewState state) {
+        FileType type = FileTypeManager.getInstance().getFileTypeByFileName(baseFileName(state));
+        Icon icon = type.getIcon();
+        return icon != null ? icon : AllIcons.FileTypes.Any_type;
+    }
+
+    private static final class DirectoryNode {
+        final String name;
+        final String path;
+
+        private DirectoryNode(String name, String path) {
+            this.name = name;
+            this.path = path;
+        }
+    }
+
+    private static final class FileNode {
+        final FileReviewState state;
+
+        private FileNode(FileReviewState state) {
+            this.state = state;
+        }
+    }
+
+    /** Small rounded toolbar button with hover state, avoiding native chrome in the header. */
     private static final class RoundButton extends JButton {
         private final Color fill;
         private final Color border;

@@ -5,128 +5,189 @@ import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.ui.ColoredTreeCellRenderer;
 import io.github.wfuing.aidiffreview.service.ReviewSessionService;
 
 import javax.swing.JButton;
-import javax.swing.JLabel;
+import javax.swing.JTree;
 import java.awt.Component;
 import java.awt.Container;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
- * Verifies the review workbench builds both its empty state and hunk action cards on a real
- * IntelliJ project service without throwing during box-layout/rounded-button creation.
+ * Exercises the real IntelliJ tool-window component: a native variable-height file tree, its
+ * narrow/wide rendering, flat-list toggle and selected-file Confirm/Cancel actions.
  */
 public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
-    public void testEmptyStateAndPendingFileCardsExposeConfirmAndCancelActions() throws Exception {
+    public void testNativeFileTreeAdaptiveRowsFlatModeAndSelectedFileActions() throws Exception {
         ReviewSessionService service = ReviewSessionService.getInstance(getProject());
         assertNotNull(service);
         ReviewToolWindowPanel panel = new ReviewToolWindowPanel(getProject());
         try {
-            List<String> emptyButtons = buttonTexts(panel);
-            assertTrue(emptyButtons.contains("Confirm & Save All") || emptyButtons.contains("确认保存全部"));
+            JButton saveAll = findButton(panel, "Save All", "确认保存全部");
+            JButton cancelAll = findButton(panel, "Cancel All", "取消全部");
+            JButton saveFile = findButton(panel, "Save File", "确认此文件");
+            JButton cancelFile = findButton(panel, "Cancel File", "取消此文件");
+            assertNotNull(saveAll);
+            assertNotNull(cancelAll);
+            assertNotNull(saveFile);
+            assertNotNull(cancelFile);
+            assertFalse("empty queue has no selected-file save", saveFile.isEnabled());
+            assertFalse("empty queue has no selected-file cancel", cancelFile.isEnabled());
+            assertFalse(panel.getFileTree().isRootVisible());
 
-            VirtualFile root = LocalFileSystem.getInstance().findFileByPath(getProject().getBasePath());
-            assertNotNull(root);
-            VirtualFile file = ApplicationManager.getApplication().runWriteAction(
-                    (com.intellij.openapi.util.ThrowableComputable<VirtualFile, IOException>) () -> {
-                        VirtualFile src = root.findChild("src");
-                        if (src == null) {
-                            src = root.createChildDirectory(this, "src");
-                        }
-                        VirtualFile demo = src.findChild("demo");
-                        if (demo == null) {
-                            demo = src.createChildDirectory(this, "demo");
-                        }
-                        VirtualFile child = demo.findChild("ReviewWorkbenchDemo.java");
-                        if (child == null) {
-                            child = demo.createChildData(this, "ReviewWorkbenchDemo.java");
-                        }
-                        VfsUtil.saveText(child, "class ReviewWorkbenchDemo {\n    int value = 2;\n}\n");
-                        return child;
-                    }
-            );
-            String path = file.getPath();
-            service.captureBaselineForContent(path, "class ReviewWorkbenchDemo {\n    int value = 1;\n}\n");
-            service.markFileChanged(path);
+            String dir = "src-" + UUID.randomUUID().toString().substring(0, 8);
+            String relative = dir + "/demo/ReviewWorkbenchDemo.java";
+            String firstPath = createFile(relative, "class ReviewWorkbenchDemo {\n    int value = 2;\n}\n").getPath();
+            String otherRelative = dir + "/demo/OtherDemo.java";
+            VirtualFile second = createFile(otherRelative, "class OtherDemo {\n    int other = 2;\n}\n");
+            String secondPath = second.getPath();
+            String firstBaseline = "class ReviewWorkbenchDemo {\n    int value = 1;\n}\n";
+            String secondBaseline = "class OtherDemo {\n    int other = 1;\n}\n";
+            // Establish both baselines before flushing any VFS event; otherwise a just-created
+            // second file can be queued as a brand-new file with an empty baseline.
+            service.captureBaselineForContent(firstPath, firstBaseline);
+            service.captureBaselineForContent(secondPath, secondBaseline);
+            service.markFileChanged(firstPath);
+            service.markFileChanged(secondPath);
             service.flushPendingChanges();
-            assertNotNull(service.getStateForPath(path));
+            assertNotNull(service.getStateForPath(firstPath));
+            assertNotNull(service.getStateForPath(secondPath));
 
-            // Default/realistic narrow sidebar: only the base file name is shown on the card.
-            List<String> compactLabels = labelTexts(panel);
-            assertTrue("narrow card must show the base file name: " + compactLabels,
-                    compactLabels.stream().anyMatch(t -> t.equals("ReviewWorkbenchDemo.java")));
-            assertFalse("narrow card must not show the directory-qualified relative path: " + compactLabels,
-                    compactLabels.stream().anyMatch(t -> t.equals("src/demo/ReviewWorkbenchDemo.java")));
-            assertFalse("narrow card must hide the status badge: " + compactLabels,
-                    compactLabels.stream().anyMatch(t -> t.equals("MODIFIED") || t.equals("已修改")));
-            List<String> compactButtons = buttonTexts(panel);
-            assertFalse("narrow card must hide file actions: " + compactButtons,
-                    compactButtons.contains("Save File") || compactButtons.contains("确认此文件"));
-            assertFalse("narrow card must hide file cancel actions: " + compactButtons,
-                    compactButtons.contains("Cancel File") || compactButtons.contains("取消此文件"));
+            JTree tree = panel.getFileTree();
+            assertEquals("row height must follow font/renderer instead of a fixed card height", 0, tree.getRowHeight());
+            assertTrue(tree.getCellRenderer() instanceof ColoredTreeCellRenderer);
+            assertTrue("pending queue must not contain line/hunk rows",
+                    panel.displayedRowTexts().stream().noneMatch(text -> text.contains(":L")));
 
-            // Dragging the tool window wider reveals the full card again.
-            panel.setSize(800, 600);
+            // Narrow directory tree: directories are shown, each file row is only its base name.
+            List<String> rows = panel.displayedRowTexts();
+            assertTrue("directory must be shown: " + rows, rows.contains(dir + "/"));
+            assertTrue("nested directory must be shown: " + rows, rows.contains("demo/"));
+            assertTrue("first file must be listed by base name: " + rows, rows.contains("ReviewWorkbenchDemo.java"));
+            assertTrue("second file must be listed by base name: " + rows, rows.contains("OtherDemo.java"));
+            assertFalse("narrow tree row must not repeat the directory-qualified path: " + rows,
+                    rows.stream().anyMatch(text -> text.contains(dir + "/demo/ReviewWorkbenchDemo.java")));
+            assertFalse("narrow rows must not show status/statistics: " + rows,
+                    rows.stream().anyMatch(text -> text.contains("MODIFIED") || text.contains("已修改")
+                            || text.contains("+1") || text.contains("1 hunk") || text.contains("1 处")));
+
+            // Wide tree: same one-line rows, now with status, +/- totals and hunk count.
             panel.applyResponsiveLayout(800);
-            List<String> wideLabels = labelTexts(panel);
-            assertTrue("wide card must show the full relative path including the file name: " + wideLabels,
-                    wideLabels.stream().anyMatch(t -> t.equals("src/demo/ReviewWorkbenchDemo.java")));
-            assertTrue("wide card must show the file status: " + wideLabels,
-                    wideLabels.stream().anyMatch(t -> t.equals("MODIFIED") || t.equals("已修改")));
-            assertTrue("wide card must show hunk counts and +N -M statistics: " + wideLabels,
-                    wideLabels.stream().anyMatch(t -> t.contains("1 hunk(s)") || t.contains("1 处</span>")));
+            rows = panel.displayedRowTexts();
+            assertTrue("wide file row must contain name, status, stats and hunk count: " + rows,
+                    rows.stream().anyMatch(text -> text.contains("ReviewWorkbenchDemo.java")
+                            && (text.contains("MODIFIED") || text.contains("已修改"))
+                            && text.contains("+1") && text.contains("-1")
+                            && (text.contains("1 hunk(s)") || text.contains("1 处"))));
+            assertFalse("even wide rows stay file-level only: " + rows,
+                    rows.stream().anyMatch(text -> text.contains(":L")));
 
-            List<String> pendingButtons = buttonTexts(panel);
-            assertFalse("hunk detail buttons should stay in the main editor only: " + pendingButtons,
-                    pendingButtons.contains("Confirm & Save") || pendingButtons.contains("确认保存"));
-            assertFalse("hunk detail buttons should stay in the main editor only: " + pendingButtons,
-                    pendingButtons.contains("Cancel") || pendingButtons.contains("取消"));
-            assertTrue("file-level Save File button missing: " + pendingButtons,
-                    pendingButtons.contains("Save File") || pendingButtons.contains("确认此文件"));
-            assertTrue("file-level Cancel File button missing: " + pendingButtons,
-                    pendingButtons.contains("Cancel File") || pendingButtons.contains("取消此文件"));
+            // Flat mode removes directory rows. Narrow shows base names; wide shows full relative paths.
+            panel.applyResponsiveLayout(360);
+            panel.setTreeMode(false);
+            rows = panel.displayedRowTexts();
+            assertEquals("flat mode must show exactly the two files", 2, rows.size());
+            assertFalse(rows.contains(dir + "/"));
+            assertFalse(rows.contains("demo/"));
+            assertTrue(rows.contains("ReviewWorkbenchDemo.java"));
+            assertTrue(rows.contains("OtherDemo.java"));
+            panel.applyResponsiveLayout(800);
+            rows = panel.displayedRowTexts();
+            assertTrue("wide flat rows include the full relative path and filename: " + rows,
+                    rows.stream().anyMatch(text -> text.startsWith(relative + "  ")
+                            && text.contains("+1") && text.contains("-1")));
+            assertTrue(rows.stream().anyMatch(text -> text.startsWith(otherRelative + "  ")));
+
+            // Switch back to the default directory tree before exercising selected-file actions.
+            panel.applyResponsiveLayout(360);
+            panel.setTreeMode(true);
+            assertTrue(panel.displayedRowTexts().contains("demo/"));
+
+            assertFalse("save/cancel buttons stay disabled until a file row is selected", saveFile.isEnabled());
+            assertFalse(cancelFile.isEnabled());
+            assertTrue("first pending file must be selectable in the tree", panel.selectFile(firstPath));
+            assertTrue("file-level save becomes enabled for the selection", saveFile.isEnabled());
+            assertTrue("file-level cancel becomes enabled for the selection", cancelFile.isEnabled());
+            saveFile.doClick();
+            assertNull("confirming the selected file must resolve only that file", service.getStateForPath(firstPath));
+            assertNotNull("the other pending file must remain", service.getStateForPath(secondPath));
+            assertFalse("selection/actions clear after the file leaves the queue", saveFile.isEnabled());
+            rows = panel.displayedRowTexts();
+            assertFalse("confirmed file disappears from the list: " + rows,
+                    rows.stream().anyMatch(text -> text.contains("ReviewWorkbenchDemo.java")));
+            assertTrue(rows.stream().anyMatch(text -> text.contains("OtherDemo.java")));
+
+            assertTrue(panel.selectFile(secondPath));
+            cancelFile.doClick();
+            assertNull("cancelling the selected file must resolve it", service.getStateForPath(secondPath));
+            assertEquals("cancel restores only the selected file's baseline", secondBaseline, readText(second));
+            assertTrue("empty list has no stale rows", panel.displayedRowTexts().isEmpty());
+            assertFalse("all-file actions disable when nothing remains", saveAll.isEnabled());
+            assertFalse(cancelAll.isEnabled());
         } finally {
             panel.dispose();
             service.acceptAll();
         }
     }
 
-    private static List<String> buttonTexts(Container root) {
-        List<String> texts = new ArrayList<>();
-        collectButtons(root, texts);
-        return texts;
+    private VirtualFile createFile(String relativePath, String content) throws IOException {
+        VirtualFile root = LocalFileSystem.getInstance().findFileByPath(getProject().getBasePath());
+        assertNotNull(root);
+        VirtualFile file = ApplicationManager.getApplication().runWriteAction(
+                (com.intellij.openapi.util.ThrowableComputable<VirtualFile, IOException>) () -> {
+                    VirtualFile parent = root;
+                    String[] segments = relativePath.split("/");
+                    for (int i = 0; i < segments.length - 1; i++) {
+                        VirtualFile next = parent.findChild(segments[i]);
+                        if (next == null) {
+                            next = parent.createChildDirectory(this, segments[i]);
+                        }
+                        parent = next;
+                    }
+                    String name = segments[segments.length - 1];
+                    VirtualFile child = parent.findChild(name);
+                    if (child == null) {
+                        child = parent.createChildData(this, name);
+                    }
+                    VfsUtil.saveText(child, content);
+                    return child;
+                }
+        );
+        assertNotNull(file);
+        return file;
     }
 
-    private static List<String> labelTexts(Container root) {
-        List<String> texts = new ArrayList<>();
-        collectLabels(root, texts);
-        return texts;
+    private static String readText(VirtualFile file) throws Exception {
+        return Files.readString(Path.of(file.getPath()), StandardCharsets.UTF_8);
     }
 
-    private static void collectLabels(Component component, List<String> texts) {
-        if (component instanceof JLabel) {
-            String text = ((JLabel) component).getText();
-            if (text != null) {
-                texts.add(text);
+    private static JButton findButton(Container root, String... labels) {
+        List<JButton> buttons = new ArrayList<>();
+        collectButtons(root, buttons);
+        for (JButton button : buttons) {
+            for (String label : labels) {
+                if (label.equals(button.getText())) {
+                    return button;
+                }
             }
         }
-        if (component instanceof Container) {
-            for (Component child : ((Container) component).getComponents()) {
-                collectLabels(child, texts);
-            }
-        }
+        return null;
     }
 
-    private static void collectButtons(Component component, List<String> texts) {
+    private static void collectButtons(Component component, List<JButton> buttons) {
         if (component instanceof JButton) {
-            texts.add(((JButton) component).getText());
+            buttons.add((JButton) component);
         }
         if (component instanceof Container) {
             for (Component child : ((Container) component).getComponents()) {
-                collectButtons(child, texts);
+                collectButtons(child, buttons);
             }
         }
     }

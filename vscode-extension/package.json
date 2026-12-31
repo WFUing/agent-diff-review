@@ -2,7 +2,7 @@
   "name": "agent-diff-review",
   "displayName": "Agent Diff Review",
   "description": "Review external coding-agent changes in VS Code. See added and deleted lines, then accept or reject individual hunks, files, or all pending changes.",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "publisher": "wfuing",
   "license": "MIT",
   "engines": {
@@ -257,7 +257,7 @@
   "scripts": {
     "compile": "tsc -p tsconfig.json && node scripts/build.mjs",
     "test": "npm run compile && node --test out/test/*.test.js",
-    "package": "npm run compile && vsce package --no-dependencies --out agent-diff-review-0.6.2.vsix"
+    "package": "npm run compile && vsce package --no-dependencies --out agent-diff-review-0.6.3.vsix"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
