@@ -2,7 +2,7 @@
 
 一个**不绑定具体 AI 编程工具**、同时支持 **IntelliJ IDEA 与 VS Code** 的改动审阅插件：当 Codex、Claude Code、Aider 等外部工具修改了项目文件后，在编辑器里直接显示新增/删除/修改，并对**单个改动块（hunk）**、单个文件或全部文件选择 Accept（保留）或 Reject（还原）。
 
-> 当前 IntelliJ 插件版本为 `0.1.1`（显示名称由 `AI Diff Review` 更名为 `Agent Diff Review`），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 上完成自动化集成测试与 Plugin Verifier 校验；VS Code 扩展版本为 `0.1.0`，已在 VS Code 1.141.0 的扩展宿主中通过集成测试。两者均尚未发布到公开 Marketplace。
+> 当前 IntelliJ 插件与 VS Code 扩展版本均为 `0.2.0`（主编辑区一键确认/取消体验升级），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 与 VS Code 1.141.0 上完成自动化验证。公开 Marketplace 发布仍需账号操作，见 GitHub Releases。
 
 插件内部 ID 保持 `io.github.wfuing.ai-diff-review` 不变，以便已安装 0.1.0 的本机版本直接覆盖升级；用户可见的名称、工具窗口、设置页、通知、状态栏、内联标签和构建产物均已使用 `Agent Diff Review` / `agent-diff-review`。
 
@@ -13,7 +13,7 @@
 Agent Diff Review 的做法：
 
 - **零接入**：不要求 Agent 支持 MCP、Hooks 或特定协议，只看 IDE 文件系统事件。
-- **就地审阅**：绿色高亮新增/修改行，红色展示被删除的旧行；IntelliJ 使用 block inlay，VS Code 使用 CodeLens + 行装饰 + 原生 diff。
+- **主编辑区直接操作**：IntelliJ 在编辑器顶部显示“确认保存此文件 / 取消此文件更改”，每个 hunk 提供“确认保存 / 取消”内联按钮；VS Code 在编辑器顶部与每个 hunk 提供相同的 CodeLens，并在编辑器标题栏提供确认/取消图标。
 - **真正选择性保留**：Accept 只推进该块的 baseline、不改工作区；Reject 只把该块还原到 baseline。其余未处理的改动继续保留为待审阅状态。
 - **多入口**：IntelliJ 的右侧工具窗口 / VS Code 的 Activity Bar 侧边栏、底部状态栏、编辑器内操作和快捷键。
 - **本地处理**：没有网络请求、遥测或上传；源码快照只保存在本机 IDE 缓存中。
@@ -25,7 +25,7 @@ Agent Diff Review 的做法：
 构建产物（运行 `./gradlew buildPlugin` 后生成）：
 
 ```text
-dist/agent-diff-review-0.1.1.zip
+dist/agent-diff-review-0.2.0.zip
 ```
 
 在 IntelliJ IDEA 中打开 **Settings / Preferences → Plugins → ⚙ → Install Plugin from Disk…**，选择上面的 ZIP 并重启 IDE。
@@ -37,18 +37,18 @@ dist/agent-diff-review-0.1.1.zip
 VS Code 扩展位于同仓库的 `vscode-extension/` 目录，不单独建项目。构建产物：
 
 ```text
-vscode-extension/agent-diff-review-0.1.0.vsix
+vscode-extension/agent-diff-review-0.2.0.vsix
 ```
 
 在终端安装到本机 VS Code：
 
 ```bash
-code --install-extension vscode-extension/agent-diff-review-0.1.0.vsix
+code --install-extension vscode-extension/agent-diff-review-0.2.0.vsix
 ```
 
 也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后重新加载 VS Code 窗口，在扩展页确认 **AGENT DIFF REVIEW / wfuing** 已启用。
 
-VS Code 扩展支持逐 hunk 的 `Accept` / `Reject` CodeLens、红色删除预览、侧边栏文件/hunk 列表、状态栏、Git 同步、checkpoint、原生 `vscode.diff` 和本地 baseline。完整说明见 [vscode-extension/README.md](vscode-extension/README.md)。
+VS Code 扩展支持编辑器顶部的“确认保存此文件 / 取消此文件更改”、逐 hunk 的“确认保存 / 取消” CodeLens、编辑器标题栏图标、红色删除预览、侧边栏文件/hunk 列表、状态栏、Git 同步、checkpoint、原生 `vscode.diff` 和本地 baseline。中文界面显示中文按钮，其他语言显示英文按钮。完整说明见 [vscode-extension/README.md](vscode-extension/README.md)。
 
 ## IntelliJ IDEA 使用方式
 
@@ -128,7 +128,7 @@ VS Code 扩展支持逐 hunk 的 `Accept` / `Reject` CodeLens、红色删除预�
 - `./gradlew runIde` 隔离沙箱：插件成功加载，示例项目成功打开，无插件异常。未在真实桌面会话进行完整鼠标点选截图（自动化测试已覆盖编辑器 UI 操作路径）。
 - `npm --prefix vscode-extension test`：15/15 通过。
 - VS Code 扩展宿主测试：退出码 0，输出 `AGENT_DIFF_REVIEW_INTEGRATION_OK`。
-- `@vscode/vsce` 打包为 `agent-diff-review-0.1.0.vsix`；用 `code --install-extension` 安装到隔离扩展目录后，`--list-extensions` 识别为 `wfuing.agent-diff-review@0.1.0`。
+- `@vscode/vsce` 打包为 `agent-diff-review-0.2.0.vsix`；用 `code --install-extension` 安装到隔离扩展目录后可由 `--list-extensions` 识别为 `wfuing.agent-diff-review@0.2.0`。
 
 开发环境说明：当前构建脚本优先使用 macOS 上的 `/Applications/IntelliJ IDEA CE.app/Contents`；如果不存在本地 IDE，会从 JetBrains 仓库下载 `IC 2025.1`。构建链为 Gradle 9.0.0 + IntelliJ Platform Gradle Plugin 2.20.1，需要 JDK 17+（推荐使用 IDEA 自带的 JBR 21）。
 

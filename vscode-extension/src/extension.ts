@@ -24,6 +24,14 @@ interface HunkNode {
 
 type ReviewTreeNode = FileNode | HunkNode;
 
+function isChineseUi(): boolean {
+  return vscode.env.language.toLowerCase().startsWith('zh');
+}
+
+function t(zh: string, en: string): string {
+  return isChineseUi() ? zh : en;
+}
+
 class VsCodeFileAdapter implements FileAdapter {
   async writeTextFile(filePath: string, content: string): Promise<boolean> {
     const uri = vscode.Uri.file(filePath);
@@ -98,6 +106,21 @@ class HunkCodeLensProvider implements vscode.CodeLensProvider {
     }
     const lenses: vscode.CodeLens[] = [];
     const lineCount = Math.max(1, document.lineCount);
+    const top = new vscode.Range(0, 0, 0, 0);
+    lenses.push(
+      new vscode.CodeLens(top, {
+        title: `$(save-all) ${t('确认保存此文件', 'Confirm & Save File')}`,
+        command: 'agentDiffReview.acceptFile',
+        arguments: [state.filePath],
+        tooltip: t('保留此文件的所有改动，并把当前内容确认为新的 baseline', 'Keep this file and advance its baseline')
+      }),
+      new vscode.CodeLens(top, {
+        title: `$(discard) ${t('取消此文件更改', 'Cancel File Changes')}`,
+        command: 'agentDiffReview.rejectFile',
+        arguments: [state.filePath],
+        tooltip: t('把此文件的待确认改动恢复到 baseline', 'Restore this file to its baseline')
+      })
+    );
     for (const hunk of state.hunks) {
       const line = Math.min(hunkAnchorLine(hunk, lineCount), lineCount - 1);
       const range = new vscode.Range(line, 0, line, 0);
@@ -112,19 +135,19 @@ class HunkCodeLensProvider implements vscode.CodeLensProvider {
           title: summary,
           command: 'agentDiffReview.showHunkActions',
           arguments: [state.filePath, hunk.index],
-          tooltip: 'Open actions for this agent change'
+          tooltip: t('打开此改动块的操作菜单', 'Open actions for this agent change')
         }),
         new vscode.CodeLens(range, {
-          title: '$(check) Accept',
+          title: `$(check) ${t('确认保存', 'Confirm & Save')}`,
           command: 'agentDiffReview.acceptHunk',
           arguments: [state.filePath, hunk.index],
-          tooltip: 'Keep this hunk and advance the baseline'
+          tooltip: t('保留此改动块，并把当前内容确认为新的 baseline', 'Keep this hunk and advance the baseline')
         }),
         new vscode.CodeLens(range, {
-          title: '$(close) Reject',
+          title: `$(close) ${t('取消', 'Cancel')}`,
           command: 'agentDiffReview.rejectHunk',
           arguments: [state.filePath, hunk.index],
-          tooltip: 'Restore this hunk from the baseline'
+          tooltip: t('取消并恢复此改动块', 'Restore this hunk from the baseline')
         })
       );
     }
@@ -278,6 +301,8 @@ class AgentDiffExtension implements vscode.Disposable {
       }
       if (!this.service.acceptHunk(target.filePath, target.hunkIndex)) {
         void vscode.window.showWarningMessage('Agent Diff Review: that hunk is no longer pending.');
+      } else {
+        vscode.window.setStatusBarMessage(t('Agent Diff Review：已确认保存此改动块。', 'Agent Diff Review: hunk saved to baseline.'), 1800);
       }
     });
     this.registerCommand('agentDiffReview.rejectHunk', async (arg, hunkIndex) => {
@@ -289,12 +314,16 @@ class AgentDiffExtension implements vscode.Disposable {
       const ok = await this.service.rejectHunk(target.filePath, target.hunkIndex);
       if (!ok) {
         void vscode.window.showErrorMessage('Agent Diff Review could not reject that hunk. The file may be read-only or changed by another process.');
+      } else {
+        vscode.window.setStatusBarMessage(t('Agent Diff Review：已取消并恢复此改动块。', 'Agent Diff Review: hunk restored from baseline.'), 1800);
       }
     });
     this.registerCommand('agentDiffReview.acceptFile', (arg) => {
       const filePath = this.resolveFileTarget(arg);
       if (!filePath || !this.service?.acceptFile(filePath)) {
         void vscode.window.showWarningMessage('Agent Diff Review: no pending changes for that file.');
+      } else {
+        vscode.window.setStatusBarMessage(t('Agent Diff Review：已确认保存此文件。', 'Agent Diff Review: file saved to baseline.'), 1800);
       }
     });
     this.registerCommand('agentDiffReview.rejectFile', async (arg) => {
@@ -306,11 +335,15 @@ class AgentDiffExtension implements vscode.Disposable {
       const ok = await this.service.rejectFile(filePath);
       if (!ok) {
         void vscode.window.showErrorMessage('Agent Diff Review could not reject that file.');
+      } else {
+        vscode.window.setStatusBarMessage(t('Agent Diff Review：已取消并恢复此文件。', 'Agent Diff Review: file restored from baseline.'), 1800);
       }
     });
     this.registerCommand('agentDiffReview.acceptAll', () => {
       if (!this.service?.acceptAll()) {
         vscode.window.setStatusBarMessage('Agent Diff Review: no pending changes.', 2500);
+      } else {
+        vscode.window.setStatusBarMessage(t('Agent Diff Review：已确认保存全部待确认改动。', 'Agent Diff Review: all pending changes saved to baseline.'), 1800);
       }
     });
     this.registerCommand('agentDiffReview.rejectAll', async () => {
@@ -320,6 +353,8 @@ class AgentDiffExtension implements vscode.Disposable {
       const ok = await this.service.rejectAll();
       if (!ok) {
         void vscode.window.showWarningMessage('Agent Diff Review: nothing to reject or a write failed.');
+      } else {
+        vscode.window.setStatusBarMessage(t('Agent Diff Review：已取消并恢复全部待确认改动。', 'Agent Diff Review: all pending changes restored.'), 1800);
       }
     });
     this.registerCommand('agentDiffReview.syncGit', async () => {
@@ -416,7 +451,7 @@ class AgentDiffExtension implements vscode.Disposable {
         }
       }),
       vscode.window.onDidChangeVisibleTextEditors(() => this.refreshDecorations()),
-      vscode.window.onDidChangeActiveTextEditor(() => this.refreshDecorations()),
+      vscode.window.onDidChangeActiveTextEditor(() => this.scheduleUiRefresh()),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration('agentDiffReview')) {
           this.applyConfiguration();
@@ -517,6 +552,11 @@ class AgentDiffExtension implements vscode.Disposable {
     this.treeProvider.refresh();
     this.refreshDecorations();
     this.updateStatusBar();
+    const active = vscode.window.activeTextEditor;
+    const hasPendingForActiveFile = Boolean(
+      active && this.service?.getStateForPath(active.document.uri.fsPath)
+    );
+    void vscode.commands.executeCommand('setContext', 'agentDiffReview.hasPendingForActiveFile', hasPendingForActiveFile);
   }
 
   private updateStatusBar(): void {

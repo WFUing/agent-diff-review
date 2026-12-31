@@ -22,6 +22,7 @@ import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.TextEditor;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.ui.EditorNotifications;
 import io.github.wfuing.aidiffreview.model.DiffHunk;
 import io.github.wfuing.aidiffreview.model.FileReviewState;
 import io.github.wfuing.aidiffreview.service.ReviewSessionService;
@@ -202,6 +203,16 @@ public class EditorDiffDecorationManager implements Disposable {
                 }
             } finally {
                 refreshing = false;
+            }
+            if (!project.isDisposed()) {
+                // Rebuild editor banners after the current diff/notification pass. Running this
+                // synchronously from inside a VFS-triggered notification can cause re-entrant
+                // document events while the review state is still being applied.
+                ApplicationManager.getApplication().invokeLater(() -> {
+                    if (!project.isDisposed()) {
+                        EditorNotifications.getInstance(project).updateAllNotifications();
+                    }
+                });
             }
         };
         if (ApplicationManager.getApplication().isDispatchThread()) {

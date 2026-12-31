@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>io.github.wfuing.ai-diff-review</id>
     <name>Agent Diff Review</name>
-    <version>0.1.1</version>
+    <version>0.2.0</version>
     <vendor url="https://github.com/wfuing">wfuing</vendor>
 
     <description><![CDATA[
@@ -27,6 +27,8 @@
         <projectService serviceImplementation="io.github.wfuing.aidiffreview.editor.EditorDiffDecorationManager"/>
 
         <postStartupActivity implementation="io.github.wfuing.aidiffreview.service.AiDiffReviewStartupActivity"/>
+
+        <editorNotificationProvider implementation="io.github.wfuing.aidiffreview.editor.ReviewEditorNotificationProvider"/>
 
         <toolWindow id="Agent Diff Review"
                     anchor="right"

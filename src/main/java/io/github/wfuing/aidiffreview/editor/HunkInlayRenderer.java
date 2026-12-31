@@ -17,12 +17,13 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.geom.Rectangle2D;
+import java.util.Locale;
 
 /**
  * Inline block renderer for a single Agent diff hunk.
  *
  * Layout (top to bottom):
- *  - action bar: "Agent Change +N -M" label with clickable [Accept] / [Reject] buttons
+ *  - action bar: "Agent Change +N -M" label with clickable confirm-save / cancel buttons
  *  - deleted lines block (red background, "- " prefix) when the hunk removes/replaces lines
  */
 public final class HunkInlayRenderer implements EditorCustomElementRenderer {
@@ -85,7 +86,7 @@ public final class HunkInlayRenderer implements EditorCustomElementRenderer {
         if (editor == null) {
             return 0;
         }
-        return Math.max(240, editor.getContentComponent().getWidth());
+        return Math.max(380, editor.getContentComponent().getWidth());
     }
 
     @Override
@@ -157,8 +158,11 @@ public final class HunkInlayRenderer implements EditorCustomElementRenderer {
 
             int btnH = Math.max(18, barH - 6);
             int btnY = y + (barH - btnH) / 2;
-            int acceptW = Math.max(56, labelFm.stringWidth("Accept") + 18);
-            int rejectW = Math.max(56, labelFm.stringWidth("Reject") + 18);
+            boolean chinese = "zh".equalsIgnoreCase(Locale.getDefault().getLanguage());
+            String acceptText = chinese ? "确认保存" : "Confirm & Save";
+            String rejectText = chinese ? "取消" : "Cancel";
+            int acceptW = Math.max(56, labelFm.stringWidth(acceptText) + 18);
+            int rejectW = Math.max(56, labelFm.stringWidth(rejectText) + 18);
             int gap = 6;
             int rightPad = 8;
             int acceptX = x + width - rightPad - acceptW;
@@ -169,11 +173,11 @@ public final class HunkInlayRenderer implements EditorCustomElementRenderer {
 
             // Reject button (outlined)
             drawRoundRect(g, rejectX, btnY, rejectW, btnH, hoverReject ? REJECT_HOVER_BG : REJECT_BG, REJECT_BORDER);
-            drawCenteredText(g, "Reject", rejectX, btnY, rejectW, btnH, REJECT_TEXT, uiFont);
+            drawCenteredText(g, rejectText, rejectX, btnY, rejectW, btnH, REJECT_TEXT, uiFont);
 
             // Accept button (filled)
             drawRoundRect(g, acceptX, btnY, acceptW, btnH, hoverAccept ? ACCEPT_HOVER_BG : ACCEPT_BG, ACCEPT_BG);
-            drawCenteredText(g, "Accept", acceptX, btnY, acceptW, btnH, ACCEPT_TEXT, uiFont);
+            drawCenteredText(g, acceptText, acceptX, btnY, acceptW, btnH, ACCEPT_TEXT, uiFont);
 
             y += barH;
 
