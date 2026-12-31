@@ -859,6 +859,16 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         return slash >= 0 ? relativePath.substring(slash + 1) : relativePath;
     }
 
+    /** Parent directory of a file row, shown after the filename in a muted color when wide. */
+    private static String parentDirectory(FileReviewState state) {
+        String relativePath = state.getRelativePath().replace('\\', '/');
+        while (relativePath.startsWith("/")) {
+            relativePath = relativePath.substring(1);
+        }
+        int slash = relativePath.lastIndexOf('/');
+        return slash > 0 ? relativePath.substring(0, slash) + "/" : "";
+    }
+
     private static String changeBadge(ChangeKind kind, boolean zh) {
         if (kind == ChangeKind.ADDED) {
             return zh ? "新文件" : "NEW";
@@ -911,14 +921,17 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
             FileReviewState state = ((FileNode) userObject).state;
             setIcon(fileIcon(state));
             boolean zh = isChinese();
-            String label = treeMode || !wideLayout ? baseFileName(state) : state.getRelativePath();
             SimpleTextAttributes nameAttributes = new SimpleTextAttributes(
                     SimpleTextAttributes.STYLE_BOLD,
                     state.getChangeKind() == ChangeKind.ADDED ? GREEN
                             : state.getChangeKind() == ChangeKind.DELETED ? RED : BLUE
             );
-            append(label, nameAttributes);
+            append(baseFileName(state), nameAttributes);
             if (wideLayout) {
+                String parentDirectory = parentDirectory(state);
+                if (!parentDirectory.isEmpty()) {
+                    append("  " + parentDirectory, SimpleTextAttributes.GRAYED_ATTRIBUTES);
+                }
                 append("  " + changeBadge(state.getChangeKind(), zh), SimpleTextAttributes.GRAYED_ATTRIBUTES);
                 append("  +" + state.getTotalAddedLines(),
                         new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, GREEN));

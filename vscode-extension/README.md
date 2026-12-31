@@ -28,7 +28,7 @@
 在仓库根目录执行 `npm --prefix vscode-extension run package`，或在交付目录使用现成的 `.vsix`：
 
 ```bash
-code --install-extension agent-diff-review-0.6.4.vsix
+code --install-extension agent-diff-review-0.6.5.vsix
 ```
 
 也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后在 VS Code 扩展页确认 **Agent Diff Review** 已启用，重新加载窗口。
@@ -77,7 +77,7 @@ cd vscode-extension
 npm install
 npm test          # TypeScript 编译 + 18 个核心单测
 npm run compile   # 生成 dist/extension.js
-npm run package   # 生成 agent-diff-review-0.6.4.vsix
+npm run package   # 生成 agent-diff-review-0.6.5.vsix
 ```
 
 此外，本次交付在真实 VS Code `1.141.0` 扩展宿主中运行过集成测试：扩展激活、命令注册、`FileSystemWatcher` 检测外部写入、CodeLens 提供器返回 Accept/Reject、单 hunk Accept 不改文件、Reject 只写回剩余 hunk，均通过。

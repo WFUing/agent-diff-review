@@ -91,8 +91,10 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             // Wide tree: same one-line rows, now with status, +/- totals and hunk count.
             panel.applyResponsiveLayout(800);
             rows = panel.displayedRowTexts();
-            assertTrue("wide file row must contain name, status, stats and hunk count: " + rows,
-                    rows.stream().anyMatch(text -> text.contains("ReviewWorkbenchDemo.java")
+            assertTrue("wide file row must show name first, then light directory, status and stats: " + rows,
+                    rows.stream().anyMatch(text -> text.startsWith("ReviewWorkbenchDemo.java  "
+                                    + dir + "/demo/  ")
+                            && text.indexOf("ReviewWorkbenchDemo.java") < text.indexOf(dir + "/demo/")
                             && (text.contains("MODIFIED") || text.contains("已修改"))
                             && text.contains("+1") && text.contains("-1")
                             && (text.contains("1 hunk(s)") || text.contains("1 处"))));
@@ -109,10 +111,13 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             assertTrue(rows.contains("OtherDemo.java"));
             panel.applyResponsiveLayout(800);
             rows = panel.displayedRowTexts();
-            assertTrue("wide flat rows include the full relative path and filename: " + rows,
-                    rows.stream().anyMatch(text -> text.startsWith(relative + "  ")
+            assertTrue("wide flat rows show filename first, then the light parent directory: " + rows,
+                    rows.stream().anyMatch(text -> text.startsWith("ReviewWorkbenchDemo.java  "
+                                    + dir + "/demo/  ")
+                            && text.indexOf("ReviewWorkbenchDemo.java") < text.indexOf(dir + "/demo/")
                             && text.contains("+1") && text.contains("-1")));
-            assertTrue(rows.stream().anyMatch(text -> text.startsWith(otherRelative + "  ")));
+            assertTrue(rows.stream().anyMatch(text -> text.startsWith("OtherDemo.java  "
+                    + dir + "/demo/  ")));
 
             // Switch back to the default directory tree before exercising selected-file actions.
             panel.applyResponsiveLayout(360);
