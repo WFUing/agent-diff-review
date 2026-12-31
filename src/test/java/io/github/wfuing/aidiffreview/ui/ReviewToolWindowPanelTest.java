@@ -7,6 +7,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.ui.ColoredTreeCellRenderer;
 import io.github.wfuing.aidiffreview.service.ReviewSessionService;
+import io.github.wfuing.aidiffreview.settings.AiDiffReviewSettings;
 
 import javax.swing.JButton;
 import javax.swing.JTree;
@@ -165,6 +166,45 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             assertFalse("all-file actions disable when nothing remains", saveAll.isEnabled());
             assertFalse(cancelAll.isEnabled());
         } finally {
+            panel.dispose();
+            service.acceptAll();
+        }
+    }
+
+    public void testMasterSwitchShowsDisabledPanelAndReenableRestoresTree() throws Exception {
+        ReviewSessionService service = ReviewSessionService.getInstance(getProject());
+        AiDiffReviewSettings settings = AiDiffReviewSettings.getInstance(getProject());
+        ReviewToolWindowPanel panel = new ReviewToolWindowPanel(getProject());
+        assertNotNull(service);
+        assertNotNull(settings);
+        try {
+            settings.setPluginEnabled(false);
+            service.onPluginEnabledChanged(false);
+            assertTrue("disabled master switch must replace the file tree with a clear disabled state",
+                    panel.isDisabledStateVisible());
+            assertTrue(panel.displayedRowTexts().isEmpty());
+            JButton saveAll = findButton(panel, "Save All", "确认保存全部");
+            assertNotNull(saveAll);
+            assertFalse("review actions are disabled with the master switch", saveAll.isEnabled());
+            JButton enable = findButton(panel, "Enable Plugin", "启用插件");
+            assertNotNull("disabled state must offer a direct re-enable action", enable);
+            enable.doClick();
+            assertTrue("re-enable button turns the persisted master switch back on", settings.isPluginEnabled());
+            assertFalse("file tree/empty state replaces the disabled panel", panel.isDisabledStateVisible());
+
+            String dir = "switch-" + UUID.randomUUID().toString().substring(0, 8);
+            String original = "class EnabledAgain {\n    int value = 1;\n}\n";
+            VirtualFile file = createFile(dir + "/EnabledAgain.java",
+                    "class EnabledAgain {\n    int value = 2;\n}\n");
+            service.captureBaselineForContent(file.getPath(), original);
+            service.markFileChanged(file.getPath());
+            service.flushPendingChanges();
+            assertNotNull("tracking resumes immediately after re-enable", service.getStateForPath(file.getPath()));
+            List<String> rows = panel.displayedRowTexts();
+            assertTrue("file list resumes after re-enable: " + rows, rows.contains("EnabledAgain.java"));
+        } finally {
+            settings.setPluginEnabled(true);
+            service.onPluginEnabledChanged(true);
             panel.dispose();
             service.acceptAll();
         }

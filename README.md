@@ -2,7 +2,7 @@
 
 一个**不绑定具体 AI 编程工具**、同时支持 **IntelliJ IDEA 与 VS Code** 的改动审阅插件：当 Codex、Claude Code、Aider 等外部工具修改了项目文件后，在编辑器里直接显示新增/删除/修改，并对**单个改动块（hunk）**、单个文件或全部文件选择 Accept（保留）或 Reject（还原）。
 
-> 当前 IntelliJ 插件与 VS Code 扩展版本均为 `0.6.5`（启动即自动显示主编辑器变更块级行内确认，工具窗口采用 Git 风格文件树/平铺列表并宽窄自适应），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 与 VS Code 1.141.0 上完成自动化验证。公开 Marketplace 发布仍需账号操作，见 GitHub Releases。
+> 当前 IntelliJ 插件与 VS Code 扩展版本均为 `0.6.6`（启动即自动显示主编辑器变更块级行内确认，工具窗口采用 Git 风格文件树/平铺列表并宽窄自适应），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 与 VS Code 1.141.0 上完成自动化验证。公开 Marketplace 发布仍需账号操作，见 GitHub Releases。
 
 插件内部 ID 保持 `io.github.wfuing.ai-diff-review` 不变，以便已安装 0.1.0 的本机版本直接覆盖升级；用户可见的名称、工具窗口、设置页、通知、状态栏、内联标签和构建产物均已使用 `Agent Diff Review` / `agent-diff-review`。
 
@@ -13,6 +13,7 @@
 Agent Diff Review 的做法：
 
 - **零接入**：不要求 Agent 支持 MCP、Hooks 或特定协议，只看 IDE 文件系统事件。
+- **总开关**：IntelliJ 在 **Settings → Tools → Agent Diff Review** 提供“Enable Agent Diff Review (master switch)”，VS Code 提供 `agentDiffReview.enabled` 与命令面板开关。关闭后立即暂停文件监听、baseline 记录、Git 同步、编辑器高亮/按钮、通知、状态栏与工具窗口列表；重新开启后恢复并从保留的 baseline 重新同步。
 - **主编辑区直接操作**：IntelliJ 在主编辑器中按连续变更块判断“新增 / 删除 / 修改”，每个连续变更块在最后一行的行尾直接显示一对“确认 / 撤回”内联按钮，块上方显示变更类型（新增 / 删除 / 修改）与红色旧行预览；启动时自动挂载编辑器装饰，无需先点“刷新”；VS Code 每个变更块显示带“新增 / 删除 / 修改”类型的 CodeLens，并在编辑器顶部提供文件级确认/取消。
 - **可编辑、可确认、可回退**：主编辑器中的普通未保存编辑也会实时进入待确认状态；点击“确认保存”会将编辑内容写入磁盘并推进 baseline，点击“取消/回退”会恢复 baseline。
 - **真正选择性保留**：Accept 只推进该块的 baseline、不改工作区；Reject 只把该块还原到 baseline。其余未处理的改动继续保留为待审阅状态。
@@ -27,7 +28,7 @@ Agent Diff Review 的做法：
 构建产物（运行 `./gradlew buildPlugin` 后生成）：
 
 ```text
-dist/agent-diff-review-0.6.5.zip
+dist/agent-diff-review-0.6.6.zip
 ```
 
 在 IntelliJ IDEA 中打开 **Settings / Preferences → Plugins → ⚙ → Install Plugin from Disk…**，选择上面的 ZIP 并重启 IDE。
@@ -39,13 +40,13 @@ dist/agent-diff-review-0.6.5.zip
 VS Code 扩展位于同仓库的 `vscode-extension/` 目录，不单独建项目。构建产物：
 
 ```text
-vscode-extension/agent-diff-review-0.6.5.vsix
+vscode-extension/agent-diff-review-0.6.6.vsix
 ```
 
 在终端安装到本机 VS Code：
 
 ```bash
-code --install-extension vscode-extension/agent-diff-review-0.6.5.vsix
+code --install-extension vscode-extension/agent-diff-review-0.6.6.vsix
 ```
 
 也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后重新加载 VS Code 窗口，在扩展页确认 **AGENT DIFF REVIEW / wfuing** 已启用。
@@ -107,13 +108,14 @@ VS Code 扩展支持编辑器顶部的“确认保存此文件 / 取消此文件
 
 **Settings → Tools → Agent Diff Review**：
 
+- **总开关**：开启/关闭整个 Agent Diff Review 插件；关闭时工具窗口显示“已关闭”并提供“启用插件”按钮；
 - 开启/关闭编辑器内联高亮与按钮；
 - 开启/关闭外部文件监听；
 - 首次见到受 Git 跟踪的文件时，是否用 Git HEAD 作为 baseline。
 
 ## 已验证的行为
 
-本仓库包含 47 个自动化测试（IntelliJ 29 + VS Code 核心 18），全部通过；VS Code 扩展还通过了真实扩展宿主集成测试：
+本仓库包含 52 个自动化测试（IntelliJ 34 + VS Code 核心 18），全部通过；VS Code 扩展还通过了真实扩展宿主集成测试（含总开关关闭/重新启用）：
 
 | 层次 | 覆盖内容 |
 | --- | --- |
@@ -127,12 +129,12 @@ VS Code 扩展支持编辑器顶部的“确认保存此文件 / 取消此文件
 
 校验结果：
 
-- `./gradlew test`：29/29 通过。
+- `./gradlew test`：34/34 通过。
 - `./gradlew verifyPlugin`：针对 `IC-251.25410.129` 兼容，无 API/配置问题。
 - `./gradlew runIde` 隔离沙箱：插件成功加载，示例项目成功打开，无插件异常。未在真实桌面会话进行完整鼠标点选截图（自动化测试已覆盖编辑器 UI 操作路径）。
 - `npm --prefix vscode-extension test`：18/18 通过。
 - VS Code 扩展宿主测试：退出码 0，输出 `AGENT_DIFF_REVIEW_INTEGRATION_OK`。
-- `@vscode/vsce` 打包为 `agent-diff-review-0.6.5.vsix`；用 `code --install-extension` 安装到隔离扩展目录后可由 `--list-extensions` 识别为 `wfuing.agent-diff-review@0.6.5`。
+- `@vscode/vsce` 打包为 `agent-diff-review-0.6.6.vsix`；用 `code --install-extension` 安装到隔离扩展目录后可由 `--list-extensions` 识别为 `wfuing.agent-diff-review@0.6.6`。
 
 开发环境说明：当前构建脚本优先使用 macOS 上的 `/Applications/IntelliJ IDEA CE.app/Contents`；如果不存在本地 IDE，会从 JetBrains 仓库下载 `IC 2025.1`。构建链为 Gradle 9.0.0 + IntelliJ Platform Gradle Plugin 2.20.1，需要 JDK 17+（推荐使用 IDEA 自带的 JBR 21）。
 

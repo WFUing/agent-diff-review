@@ -21,6 +21,7 @@ import io.github.wfuing.aidiffreview.editor.EditorDiffDecorationManager;
 import io.github.wfuing.aidiffreview.model.ChangeKind;
 import io.github.wfuing.aidiffreview.model.FileReviewState;
 import io.github.wfuing.aidiffreview.service.ReviewSessionService;
+import io.github.wfuing.aidiffreview.settings.AiDiffReviewSettings;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.AbstractAction;
@@ -99,6 +100,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private static final int WIDE_LAYOUT_MIN_WIDTH = 540;
     private static final String CARD_EMPTY = "empty";
     private static final String CARD_TREE = "tree";
+    private static final String CARD_DISABLED = "disabled";
 
     private final Project project;
 
@@ -120,6 +122,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private final RoundButton modeButton;
     private final RoundButton collapseButton;
     private final RoundButton expandButton;
+    private JPanel disabledPanel;
     private boolean wideLayout;
     private boolean treeMode = true;
     private boolean updatingTree;
@@ -238,6 +241,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
 
     private JComponent buildContent(boolean zh) {
         JPanel empty = buildEmptyState(zh);
+        disabledPanel = buildDisabledState(zh);
 
         fileTree.setRootVisible(false);
         fileTree.setShowsRootHandles(true);
@@ -262,6 +266,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         contentPanel.setOpaque(false);
         contentPanel.add(empty, CARD_EMPTY);
         contentPanel.add(scroll, CARD_TREE);
+        contentPanel.add(disabledPanel, CARD_DISABLED);
         return contentPanel;
     }
 
@@ -441,11 +446,16 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 return;
             }
             List<FileReviewState> states = service != null ? service.getReviewStates() : List.of();
+            boolean pluginEnabled = service == null || service.isPluginEnabled();
             boolean hasChanges = !states.isEmpty();
-            confirmAllButton.setEnabled(hasChanges);
-            cancelAllButton.setEnabled(hasChanges);
-            collapseButton.setEnabled(hasChanges && treeMode);
-            expandButton.setEnabled(hasChanges && treeMode);
+            confirmAllButton.setEnabled(pluginEnabled && hasChanges);
+            cancelAllButton.setEnabled(pluginEnabled && hasChanges);
+            collapseButton.setEnabled(pluginEnabled && hasChanges && treeMode);
+            expandButton.setEnabled(pluginEnabled && hasChanges && treeMode);
+            checkpointButton.setEnabled(pluginEnabled);
+            syncGitButton.setEnabled(pluginEnabled);
+            refreshButton.setEnabled(pluginEnabled);
+            modeButton.setEnabled(pluginEnabled);
 
             int totalAdded = 0;
             int totalDeleted = 0;
@@ -456,7 +466,11 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 totalHunks += state.getHunks().size();
             }
             boolean zh = isChinese();
-            if (hasChanges) {
+            if (!pluginEnabled) {
+                collapsedDirectories.clear();
+                statsLabel.setText("<html><span style='color:#8B949E'>"
+                        + (zh ? "已关闭" : "disabled") + "</span></html>");
+            } else if (hasChanges) {
                 statsLabel.setText("<html><b>" + states.size() + "</b> "
                         + (zh ? "个文件" : "file(s)") + " · <b>" + totalHunks + "</b> "
                         + (zh ? "处改动" : "hunk(s)")
@@ -469,7 +483,8 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
             }
 
             rebuildTreeModel(states);
-            ((CardLayout) contentPanel.getLayout()).show(contentPanel, hasChanges ? CARD_TREE : CARD_EMPTY);
+            String card = !pluginEnabled ? CARD_DISABLED : hasChanges ? CARD_TREE : CARD_EMPTY;
+            ((CardLayout) contentPanel.getLayout()).show(contentPanel, card);
             updateSelectedFileActions();
             contentPanel.revalidate();
             contentPanel.repaint();
@@ -731,6 +746,55 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         return empty;
     }
 
+    private JPanel buildDisabledState(boolean zh) {
+        JPanel disabled = new JPanel();
+        disabled.setOpaque(false);
+        disabled.setLayout(new BoxLayout(disabled, BoxLayout.Y_AXIS));
+        disabled.setBorder(JBUI.Borders.empty(32, 24));
+
+        JBLabel icon = new JBLabel("⏸", SwingConstants.CENTER);
+        icon.setFont(icon.getFont().deriveFont(Font.BOLD, 24f));
+        icon.setForeground(MUTED);
+        icon.setAlignmentX(CENTER_ALIGNMENT);
+
+        JBLabel title = new JBLabel(zh ? "Agent Diff Review 已关闭" : "Agent Diff Review is disabled");
+        title.setFont(title.getFont().deriveFont(Font.BOLD, 15f));
+        title.setAlignmentX(CENTER_ALIGNMENT);
+
+        JBLabel body = new JBLabel("<html><div style='text-align:center;width:300px;color:#8B949E'>"
+                + (zh
+                ? "已暂停文件监听、改动记录、编辑器高亮、通知和状态栏提示。<br>可在 Settings → Tools → Agent Diff Review 重新开启。"
+                : "File watching, change review, editor decorations, notifications and status bar updates are suspended.<br>Re-enable it in Settings → Tools → Agent Diff Review.")
+                + "</div></html>");
+        body.setFont(body.getFont().deriveFont(12f));
+        body.setAlignmentX(CENTER_ALIGNMENT);
+
+        RoundButton enable = new RoundButton(
+                zh ? "启用插件" : "Enable Plugin",
+                GREEN_FILL, GREEN_FILL, Color.WHITE, true, 6, 12
+        );
+        enable.addActionListener(e -> {
+            AiDiffReviewSettings settings = AiDiffReviewSettings.getInstance(project);
+            if (settings == null) {
+                return;
+            }
+            settings.setPluginEnabled(true);
+            if (service != null) {
+                service.onPluginEnabledChanged(true);
+            }
+        });
+        enable.setAlignmentX(CENTER_ALIGNMENT);
+
+        disabled.add(icon);
+        disabled.add(Box.createVerticalStrut(6));
+        disabled.add(title);
+        disabled.add(Box.createVerticalStrut(8));
+        disabled.add(body);
+        disabled.add(Box.createVerticalStrut(14));
+        disabled.add(enable);
+        return disabled;
+    }
+
     /**
      * Width-driven row detail: compact file names only when narrow; wide rows append status,
      * +/- line totals and hunk count. Tree rows always show the basename under their directory.
@@ -840,6 +904,10 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
             }
         }
         return texts;
+    }
+
+    boolean isDisabledStateVisible() {
+        return disabledPanel != null && disabledPanel.isVisible();
     }
 
     private void openFile(FileReviewState state) {

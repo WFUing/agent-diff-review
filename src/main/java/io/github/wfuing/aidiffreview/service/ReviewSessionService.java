@@ -190,7 +190,7 @@ public class ReviewSessionService implements Disposable {
     }
 
     public @Nullable GitResolutionNotice getLastGitResolution() {
-        return lastGitResolution;
+        return isPluginEnabled() ? lastGitResolution : null;
     }
 
     public static ReviewSessionService getInstance(@NotNull Project project) {
@@ -203,6 +203,33 @@ public class ReviewSessionService implements Disposable {
 
     public Project getProject() {
         return project;
+    }
+
+    /** Master switch state. Defaults to enabled when settings are not available. */
+    public boolean isPluginEnabled() {
+        AiDiffReviewSettings settings = getSettings();
+        return settings == null || settings.isPluginEnabled();
+    }
+
+    /**
+     * Applies a master-switch change immediately. Disabling cancels queued scans and hides all
+     * pending state; enabling resynchronizes tracked baselines and restores the UI listeners.
+     */
+    public void onPluginEnabledChanged(boolean enabled) {
+        if (disposed) {
+            return;
+        }
+        if (!enabled) {
+            scanAlarm.cancelAllRequests();
+            pendingPaths.clear();
+            pendingCreatedPaths.clear();
+            pendingDeletedPaths.clear();
+            lastGitResolution = null;
+            notifyListeners();
+            return;
+        }
+        notifyListeners();
+        rescanTrackedFiles();
     }
 
     // ---------------------------------------------------------------------
@@ -298,7 +325,7 @@ public class ReviewSessionService implements Disposable {
 
     private boolean isWatchingEnabled() {
         AiDiffReviewSettings settings = getSettings();
-        return settings == null || settings.isWatchExternalChanges();
+        return isPluginEnabled() && (settings == null || settings.isWatchExternalChanges());
     }
 
     private void scheduleScan(@NotNull String path) {
@@ -329,6 +356,13 @@ public class ReviewSessionService implements Disposable {
         if (disposed) {
             return;
         }
+        if (!isPluginEnabled()) {
+            scanAlarm.cancelAllRequests();
+            pendingPaths.clear();
+            pendingCreatedPaths.clear();
+            pendingDeletedPaths.clear();
+            return;
+        }
         List<String> paths = new ArrayList<>(pendingPaths);
         List<String> created = new ArrayList<>(pendingCreatedPaths);
         List<String> deleted = new ArrayList<>(pendingDeletedPaths);
@@ -356,6 +390,9 @@ public class ReviewSessionService implements Disposable {
      * Explicit user refresh: ignores the watch switch and re-checks every tracked baseline.
      */
     public void refreshTrackedFiles() {
+        if (disposed || !isPluginEnabled()) {
+            return;
+        }
         enqueueTrackedFiles();
     }
 
@@ -376,7 +413,7 @@ public class ReviewSessionService implements Disposable {
      * uncommitted work can still be reviewed; untracked files use their current content.
      */
     public void captureBaselineIfAbsent(@NotNull VirtualFile file) {
-        if (disposed || file.isDirectory() || isIgnoredPath(file.getPath())) {
+        if (disposed || !isPluginEnabled() || file.isDirectory() || isIgnoredPath(file.getPath())) {
             return;
         }
         String path = file.getPath();
@@ -415,6 +452,9 @@ public class ReviewSessionService implements Disposable {
     }
 
     public void captureBaselineForContent(@NotNull String path, @NotNull String content) {
+        if (!isPluginEnabled()) {
+            return;
+        }
         synchronized (lock) {
             if (!baselines.containsKey(path)) {
                 baselines.put(path, content);
@@ -428,7 +468,7 @@ public class ReviewSessionService implements Disposable {
      * therefore become reviewable: Confirm &amp; Save persists them, Cancel restores the baseline.
      */
     public void updateDraftContent(@NotNull String path, @NotNull String content) {
-        if (disposed || content.length() > MAX_TRACKED_FILE_CHARS || isIgnoredPath(path)) {
+        if (disposed || !isPluginEnabled() || content.length() > MAX_TRACKED_FILE_CHARS || isIgnoredPath(path)) {
             return;
         }
         String basePath = project.getBasePath();
@@ -636,6 +676,9 @@ public class ReviewSessionService implements Disposable {
     // ---------------------------------------------------------------------
 
     public List<FileReviewState> getReviewStates() {
+        if (!isPluginEnabled()) {
+            return List.of();
+        }
         synchronized (lock) {
             List<FileReviewState> list = new ArrayList<>(states.values());
             list.sort(Comparator.comparing(FileReviewState::getRelativePath, String.CASE_INSENSITIVE_ORDER));
@@ -644,7 +687,7 @@ public class ReviewSessionService implements Disposable {
     }
 
     public @Nullable FileReviewState getStateForPath(String path) {
-        if (path == null) {
+        if (path == null || !isPluginEnabled()) {
             return null;
         }
         synchronized (lock) {
@@ -660,6 +703,9 @@ public class ReviewSessionService implements Disposable {
     }
 
     public int getPendingFileCount() {
+        if (!isPluginEnabled()) {
+            return 0;
+        }
         synchronized (lock) {
             return states.size();
         }
@@ -802,7 +848,7 @@ public class ReviewSessionService implements Disposable {
      * are intentionally left for the next scan instead of being silently accepted.
      */
     public void acceptFile(String path) {
-        if (getStateForPath(path) == null) {
+        if (!isPluginEnabled() || getStateForPath(path) == null) {
             return;
         }
         if (!saveOpenDocument(path)) {
@@ -830,6 +876,9 @@ public class ReviewSessionService implements Disposable {
      * file it recreates the baseline content; otherwise it writes the baseline back (undoable).
      */
     public void rejectFile(String path) {
+        if (!isPluginEnabled()) {
+            return;
+        }
         FileReviewState state;
         synchronized (lock) {
             state = states.get(path);
@@ -898,6 +947,9 @@ public class ReviewSessionService implements Disposable {
      * baseline. This snapshots all files that are already tracked; it does not crawl unseen files.
      */
     public void captureCheckpoint() {
+        if (!isPluginEnabled()) {
+            return;
+        }
         Set<String> paths = new LinkedHashSet<>();
         synchronized (lock) {
             paths.addAll(baselines.keySet());
@@ -950,6 +1002,9 @@ public class ReviewSessionService implements Disposable {
      * the baseline and the current file on disk is used as the proposed content.
      */
     public void syncFromGit() {
+        if (!isPluginEnabled()) {
+            return;
+        }
         List<Change> changes = new ArrayList<>();
         try {
             ChangeListManager clm = ChangeListManager.getInstance(project);
@@ -1053,7 +1108,8 @@ public class ReviewSessionService implements Disposable {
      * lines stay pending as a new diff against HEAD.
      */
     public int reconcileWithGitNow() {
-        if (disposed || project.isDisposed() || !gitReconcileInFlight.compareAndSet(false, true)) {
+        if (disposed || !isPluginEnabled() || project.isDisposed()
+                || !gitReconcileInFlight.compareAndSet(false, true)) {
             return 0;
         }
         try {

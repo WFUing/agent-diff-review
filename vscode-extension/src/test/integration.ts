@@ -130,5 +130,26 @@ export async function run(): Promise<void> {
   assert.equal(await vscode.commands.executeCommand('agentDiffReview.rejectFile', filePath), undefined);
   assert.ok(await waitFor(() => service.getStateForPath(filePath) === undefined), 'Cancel should clear pending state');
   assert.equal(readFileSync(filePath, 'utf8'), manualEdit, 'Cancel must restore the accepted baseline');
+
+  // Master switch: disabling must tear down the review service, hide editor actions and make
+  // mutating commands/watchers harmless. Re-enabling must recreate the service.
+  const toggleEdit = 'line-1\nWHILE-TOGGLING\nline-3\nline-4\nline-5\n';
+  writeFileSync(filePath, toggleEdit, 'utf8');
+  assert.ok(await waitFor(() => service.getStateForPath(filePath) !== undefined), 'pre-toggle edit should be pending');
+  await vscode.commands.executeCommand('agentDiffReview.toggleEnabled');
+  assert.ok(await waitFor(() => api.getService() === undefined), 'master switch off should dispose the review service');
+  const disabledLenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
+    'vscode.executeCodeLensProvider',
+    manualDocument.uri
+  );
+  assert.equal(
+    (disabledLenses ?? []).some((lens) => lens.command?.command === 'agentDiffReview.acceptHunk'),
+    false,
+    'disabled plugin must not contribute editor actions'
+  );
+  await vscode.commands.executeCommand('agentDiffReview.acceptFile', filePath);
+  assert.equal(readFileSync(filePath, 'utf8'), toggleEdit, 'disabled plugin commands must be harmless');
+  await vscode.commands.executeCommand('agentDiffReview.toggleEnabled');
+  assert.ok(await waitFor(() => api.getService() !== undefined), 're-enable should recreate the review service');
   console.log('AGENT_DIFF_REVIEW_INTEGRATION_OK');
 }

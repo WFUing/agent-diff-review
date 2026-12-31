@@ -4,6 +4,7 @@
 
 ## 功能
 
+- **总开关**：设置 `agentDiffReview.enabled`（默认开启），或使用命令 **Agent Diff Review: Enable / Disable Plugin (Master Switch)**。关闭时释放文件监听与审阅服务，移除编辑器高亮、CodeLens、侧栏文件、状态栏并隐藏通知；重新开启时重建服务并从保留的 baseline 重新同步。
 - **外部改动监听**：通过 VS Code `FileSystemWatcher` 监听工作区文件；打开文件时记录 baseline，也可从 Git HEAD 建立首次 baseline。
 - **编辑器内审阅**：
   - 新增/修改行使用编辑器主题的绿色背景高亮；
@@ -28,7 +29,7 @@
 在仓库根目录执行 `npm --prefix vscode-extension run package`，或在交付目录使用现成的 `.vsix`：
 
 ```bash
-code --install-extension agent-diff-review-0.6.5.vsix
+code --install-extension agent-diff-review-0.6.6.vsix
 ```
 
 也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后在 VS Code 扩展页确认 **Agent Diff Review** 已启用，重新加载窗口。
@@ -53,11 +54,12 @@ code --install-extension agent-diff-review-0.6.5.vsix
 
 ## 设置
 
+- `agentDiffReview.enabled`：总开关，默认 `true`；关闭后暂停整个插件并释放监听与审阅服务；
 - `agentDiffReview.inlineOverlayEnabled`：显示/隐藏编辑器装饰与 CodeLens；
 - `agentDiffReview.watchExternalChanges`：是否监听外部文件变化；
 - `agentDiffReview.useGitBaselineFallback`：首次见到受 Git 跟踪文件时是否用 Git HEAD 作 baseline。
 
-命令面板中的 **Agent Diff Review: Toggle Inline Overlay** 可以快速切换覆盖层。
+命令面板中的 **Agent Diff Review: Toggle Inline Overlay** 可以快速切换覆盖层；**Agent Diff Review: Enable / Disable Plugin (Master Switch)** 可切换整个插件。
 
 ## 与 IntelliJ 版的差异
 
@@ -77,7 +79,7 @@ cd vscode-extension
 npm install
 npm test          # TypeScript 编译 + 18 个核心单测
 npm run compile   # 生成 dist/extension.js
-npm run package   # 生成 agent-diff-review-0.6.5.vsix
+npm run package   # 生成 agent-diff-review-0.6.6.vsix
 ```
 
 此外，本次交付在真实 VS Code `1.141.0` 扩展宿主中运行过集成测试：扩展激活、命令注册、`FileSystemWatcher` 检测外部写入、CodeLens 提供器返回 Accept/Reject、单 hunk Accept 不改文件、Reject 只写回剩余 hunk，均通过。

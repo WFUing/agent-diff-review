@@ -91,7 +91,7 @@ class HunkCodeLensProvider implements vscode.CodeLensProvider {
   }
 
   provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
-    if (!this.owner.overlayEnabled || document.uri.scheme !== 'file') {
+    if (!this.owner.enabled || !this.owner.overlayEnabled || document.uri.scheme !== 'file') {
       return [];
     }
     const state = this.owner.getService()?.getStateForPath(document.uri.fsPath);
@@ -207,7 +207,7 @@ class ReviewTreeProvider implements vscode.TreeDataProvider<ReviewTreeNode> {
 
   getChildren(element?: ReviewTreeNode): ReviewTreeNode[] {
     const service = this.owner.getService();
-    if (!service) {
+    if (!this.owner.enabled || !service) {
       return [];
     }
     if (!element) {
@@ -229,6 +229,7 @@ class AgentDiffExtension implements vscode.Disposable {
   private workspaceRoot: string | undefined;
   private uiTimer: NodeJS.Timeout | undefined;
   private lastNotifiedGitTimestamp = 0;
+  enabled = true;
   overlayEnabled = true;
 
   constructor(private readonly context: vscode.ExtensionContext) {
@@ -424,6 +425,15 @@ class AgentDiffExtension implements vscode.Disposable {
         2500
       );
     });
+    this.registerCommand('agentDiffReview.toggleEnabled', async () => {
+      const next = !this.enabled;
+      const target = vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+      await vscode.workspace.getConfiguration('agentDiffReview').update('enabled', next, target);
+      this.applyConfiguration();
+      void vscode.window.showInformationMessage(
+        next ? 'Agent Diff Review: plugin enabled.' : 'Agent Diff Review: plugin disabled. All review features are suspended.'
+      );
+    });
     this.registerCommand('agentDiffReview.showHunkActions', async (arg, hunkIndex) => {
       const target = this.resolveHunkTarget(arg, hunkIndex);
       if (!target) {
@@ -481,7 +491,12 @@ class AgentDiffExtension implements vscode.Disposable {
       return;
     }
     const config = vscode.workspace.getConfiguration('agentDiffReview', vscode.Uri.file(this.workspaceRoot));
-    this.overlayEnabled = config.get<boolean>('inlineOverlayEnabled', true);
+    this.enabled = config.get<boolean>('enabled', true);
+    this.overlayEnabled = this.enabled && config.get<boolean>('inlineOverlayEnabled', true);
+    if (!this.enabled) {
+      this.refreshUi();
+      return;
+    }
     const rootHash = crypto.createHash('sha1').update(this.workspaceRoot).digest('hex');
     const storageDir = path.join(this.context.globalStorageUri.fsPath, 'workspaces', rootHash);
     this.service = new ReviewSessionService({
@@ -553,7 +568,17 @@ class AgentDiffExtension implements vscode.Disposable {
       return;
     }
     const config = vscode.workspace.getConfiguration('agentDiffReview', vscode.Uri.file(this.workspaceRoot));
+    const enabled = config.get<boolean>('enabled', true);
+    if (enabled !== this.enabled) {
+      this.setupWorkspace();
+      return;
+    }
+    if (!enabled) {
+      this.refreshUi();
+      return;
+    }
     const wasWatching = this.service?.getOptions().watchExternalChanges ?? true;
+    this.enabled = true;
     this.overlayEnabled = config.get<boolean>('inlineOverlayEnabled', true);
     this.service?.setOptions({
       watchExternalChanges: config.get<boolean>('watchExternalChanges', true),
@@ -566,7 +591,7 @@ class AgentDiffExtension implements vscode.Disposable {
   }
 
   private async captureOpenedDocument(document: vscode.TextDocument): Promise<void> {
-    if (document.uri.scheme !== 'file' || !this.service) {
+    if (!this.enabled || document.uri.scheme !== 'file' || !this.service) {
       return;
     }
     await this.service.captureBaselineIfAbsent(document.uri.fsPath, document.getText());
@@ -588,14 +613,19 @@ class AgentDiffExtension implements vscode.Disposable {
     this.treeProvider.refresh();
     this.refreshDecorations();
     this.updateStatusBar();
+    void vscode.commands.executeCommand('setContext', 'agentDiffReview.enabled', this.enabled);
     const active = vscode.window.activeTextEditor;
     const hasPendingForActiveFile = Boolean(
-      active && this.service?.getStateForPath(active.document.uri.fsPath)
+      this.enabled && active && this.service?.getStateForPath(active.document.uri.fsPath)
     );
     void vscode.commands.executeCommand('setContext', 'agentDiffReview.hasPendingForActiveFile', hasPendingForActiveFile);
   }
 
   private updateStatusBar(): void {
+    if (!this.enabled) {
+      this.statusBar.hide();
+      return;
+    }
     if (!this.service) {
       this.statusBar.text = '$(diff) Agent Diff';
       this.statusBar.tooltip = 'Agent Diff Review: open a folder to start reviewing agent changes.';

@@ -2,7 +2,7 @@
   "name": "agent-diff-review",
   "displayName": "Agent Diff Review",
   "description": "Review external coding-agent changes in VS Code. See added and deleted lines, then accept or reject individual hunks, files, or all pending changes.",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "publisher": "wfuing",
   "license": "MIT",
   "engines": {
@@ -139,6 +139,12 @@
         "icon": "$(eye)"
       },
       {
+        "command": "agentDiffReview.toggleEnabled",
+        "title": "Enable / Disable Plugin (Master Switch)",
+        "category": "Agent Diff Review",
+        "icon": "$(debug-pause)"
+      },
+      {
         "command": "agentDiffReview.showHunkActions",
         "title": "Show Hunk Actions",
         "category": "Agent Diff Review"
@@ -236,6 +242,11 @@
     "configuration": {
       "title": "Agent Diff Review",
       "properties": {
+        "agentDiffReview.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Master switch. When off, all Agent Diff Review features are suspended: file watching, baseline tracking, review state, editor decorations/CodeLens, sidebar, status bar and Git sync."
+        },
         "agentDiffReview.inlineOverlayEnabled": {
           "type": "boolean",
           "default": true,
@@ -257,7 +268,7 @@
   "scripts": {
     "compile": "tsc -p tsconfig.json && node scripts/build.mjs",
     "test": "npm run compile && node --test out/test/*.test.js",
-    "package": "npm run compile && vsce package --no-dependencies --out agent-diff-review-0.6.5.vsix"
+    "package": "npm run compile && vsce package --no-dependencies --out agent-diff-review-0.6.6.vsix"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

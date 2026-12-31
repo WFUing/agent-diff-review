@@ -24,6 +24,7 @@ public final class AiDiffReviewSettings implements PersistentStateComponent<AiDi
     public static final int MAX_PERSISTED_BASELINE_CHARS = 1_000_000;
 
     public static final class State {
+        public boolean pluginEnabled = true;
         public boolean inlineOverlayEnabled = true;
         public boolean watchExternalChanges = true;
         public boolean useGitBaselineFallback = true;
@@ -31,6 +32,7 @@ public final class AiDiffReviewSettings implements PersistentStateComponent<AiDi
 
         public State copy() {
             State copy = new State();
+            copy.pluginEnabled = pluginEnabled;
             copy.inlineOverlayEnabled = inlineOverlayEnabled;
             copy.watchExternalChanges = watchExternalChanges;
             copy.useGitBaselineFallback = useGitBaselineFallback;
@@ -64,6 +66,15 @@ public final class AiDiffReviewSettings implements PersistentStateComponent<AiDi
 
     public synchronized boolean isInlineOverlayEnabled() {
         return state.inlineOverlayEnabled;
+    }
+
+    /** Master switch: when false the plugin suspends every background and UI feature. */
+    public synchronized boolean isPluginEnabled() {
+        return state.pluginEnabled;
+    }
+
+    public synchronized void setPluginEnabled(boolean enabled) {
+        state.pluginEnabled = enabled;
     }
 
     public synchronized void setInlineOverlayEnabled(boolean enabled) {

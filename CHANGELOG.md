@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.6 — 2026-12-31
+
+- **新增可持久化的插件总开关（默认开启）**：
+  - IntelliJ：**Settings → Tools → Agent Diff Review → Enable Agent Diff Review (master switch)**；工具窗口显示“已关闭”并提供一个“启用插件”按钮。
+  - VS Code：设置 `agentDiffReview.enabled`，或命令面板 **Agent Diff Review: Enable / Disable Plugin (Master Switch)**。
+- **关闭时彻底暂停功能**：IntelliJ 忽略 VFS/草稿/重命名事件，取消排队扫描，跳过 Git 轮询与手动的 checkpoint/sync/accept/reject；编辑器内联按钮、高亮、顶部提示条、状态栏待审数全部消失，工具窗口改显示关闭状态。VS Code 释放文件监听器与审阅服务，CodeLens/装饰/侧栏/状态栏隐藏，命令无副作用。
+- **开启后恢复**：保留本地 baseline，重新启用时重新扫描并同步等待确认的改动；IntelliJ 已打开的编辑器会自动恢复行内操作，VS Code 重建服务与监听器。
+- 新增 IntelliJ 服务暂停/恢复与设置复选框测试、工具窗口关闭/重新启用测试；VS Code 真实宿主集成测试新增关闭释放服务、CodeLens 消失、命令无副作用、重新开启恢复服务。IntelliJ 34 项、VS Code 18 项核心测试与扩展宿主测试通过。
+
 ## 0.6.5 — 2026-12-31
 
 - **宽窗口文件行改为 Git 风格的“文件名优先”**：树状与平铺视图统一显示为“文件名（突出显示）→ 浅灰色父目录 → 状态 → `+N -M` → 改动块数量”；不再把完整相对路径放在文件名之前。
