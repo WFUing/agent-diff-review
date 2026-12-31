@@ -41,48 +41,39 @@ public class LineDiffEngineTest {
     @Test
     public void clearingFileIsPureDeletion() {
         List<DiffHunk> hunks = LineDiffEngine.computeHunks("a\nb\n", "");
-        assertEquals(2, hunks.size());
+        assertEquals(1, hunks.size());
         DiffHunk hunk = hunks.get(0);
         assertEquals(DiffHunk.Type.DELETE, hunk.getType());
         assertEquals(0, hunk.getAddedCount());
-        assertEquals(1, hunk.getDeletedCount());
-        assertEquals(Collections.singletonList("a\n"), hunk.getDeletedLines());
-        assertEquals(Collections.singletonList("b\n"), hunks.get(1).getDeletedLines());
+        assertEquals(2, hunk.getDeletedCount());
+        assertEquals(Arrays.asList("a\n", "b\n"), hunk.getDeletedLines());
     }
 
     @Test
     public void middleInsertionHasExactLineRanges() {
         List<DiffHunk> hunks = LineDiffEngine.computeHunks("a\nb\n", "a\nx\ny\nb\n");
-        assertEquals(2, hunks.size());
+        assertEquals(1, hunks.size());
         DiffHunk hunk = hunks.get(0);
         assertEquals(DiffHunk.Type.INSERT, hunk.getType());
         assertEquals(1, hunk.getBaseStartLine());
         assertEquals(1, hunk.getBaseEndLine());
         assertEquals(1, hunk.getCurrentStartLine());
-        assertEquals(2, hunk.getCurrentEndLine());
-        assertEquals(Collections.singletonList("x\n"), hunk.getAddedLines());
-        assertEquals(Collections.singletonList("y\n"), hunks.get(1).getAddedLines());
-        assertEquals(2, hunks.get(1).getCurrentStartLine());
-        assertEquals(3, hunks.get(1).getCurrentEndLine());
+        assertEquals(3, hunk.getCurrentEndLine());
+        assertEquals(Arrays.asList("x\n", "y\n"), hunk.getAddedLines());
     }
 
     @Test
     public void replacementCapturesOldAndNewLines() {
         List<DiffHunk> hunks = LineDiffEngine.computeHunks("a\nb\nc\n", "a\nB\nC\nc\n");
-        assertEquals(2, hunks.size());
+        assertEquals(1, hunks.size());
         DiffHunk hunk = hunks.get(0);
         assertEquals(DiffHunk.Type.REPLACE, hunk.getType());
         assertEquals(Collections.singletonList("b\n"), hunk.getDeletedLines());
-        assertEquals(Collections.singletonList("B\n"), hunk.getAddedLines());
+        assertEquals(Arrays.asList("B\n", "C\n"), hunk.getAddedLines());
         assertEquals(1, hunk.getBaseStartLine());
         assertEquals(2, hunk.getBaseEndLine());
         assertEquals(1, hunk.getCurrentStartLine());
-        assertEquals(2, hunk.getCurrentEndLine());
-        DiffHunk inserted = hunks.get(1);
-        assertEquals(DiffHunk.Type.INSERT, inserted.getType());
-        assertEquals(Collections.singletonList("C\n"), inserted.getAddedLines());
-        assertEquals(2, inserted.getCurrentStartLine());
-        assertEquals(3, inserted.getCurrentEndLine());
+        assertEquals(3, hunk.getCurrentEndLine());
     }
 
     @Test

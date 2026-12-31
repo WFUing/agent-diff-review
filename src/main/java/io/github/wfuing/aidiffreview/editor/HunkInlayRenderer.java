@@ -16,6 +16,7 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.geom.Rectangle2D;
+import java.util.Locale;
 
 /**
  * Visual block inlay for a single changed line: a compact "Agent Change +N -M" header and the
@@ -113,7 +114,16 @@ public final class HunkInlayRenderer implements EditorCustomElementRenderer {
             g.drawLine(x, y, x + width, y);
             g.drawLine(x, y + barH - 1, x + width, y + barH - 1);
 
-            String label = "Agent Change  +" + hunk.getAddedCount() + "  -" + hunk.getDeletedCount();
+            boolean chinese = "zh".equalsIgnoreCase(Locale.getDefault().getLanguage());
+            String label;
+            if (hunk.getType() == DiffHunk.Type.INSERT) {
+                label = (chinese ? "Agent 新增  +" : "Agent Added  +") + hunk.getAddedCount();
+            } else if (hunk.getType() == DiffHunk.Type.DELETE) {
+                label = (chinese ? "Agent 删除  -" : "Agent Deleted  -") + hunk.getDeletedCount();
+            } else {
+                label = (chinese ? "Agent 修改  +" : "Agent Modified  +") + hunk.getAddedCount()
+                        + "  -" + hunk.getDeletedCount();
+            }
             g.setFont(uiFont);
             FontMetrics fm = g.getFontMetrics();
             int labelY = y + (barH - fm.getHeight()) / 2 + fm.getAscent();

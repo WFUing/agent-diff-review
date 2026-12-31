@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { DiffHunk, hunkAnchorLine, stripLineTerminator } from './core/diff';
+import { DiffHunk, hunkAnchorLine, hunkType, stripLineTerminator } from './core/diff';
 import {
   FileAdapter,
   FileReviewState,
@@ -11,20 +11,12 @@ import {
   totalDeletedLines
 } from './core/reviewSession';
 
-interface HunkNode {
-  nodeType: 'hunk';
+interface FileNode {
+  nodeType: 'file';
   state: FileReviewState;
-  hunk: DiffHunk;
 }
 
-interface SummaryNode {
-  nodeType: 'summary';
-  lines: number;
-  added: number;
-  deleted: number;
-}
-
-type ReviewTreeNode = HunkNode | SummaryNode;
+type ReviewTreeNode = FileNode;
 
 function isChineseUi(): boolean {
   return vscode.env.language.toLowerCase().startsWith('zh');
@@ -129,9 +121,21 @@ class HunkCodeLensProvider implements vscode.CodeLensProvider {
       const added = hunk.addedLines.length;
       const deleted = hunk.deletedLines.length;
       const preview = shortenDeletedPreview(hunk.deletedLines, 70);
+      const type = hunkType(hunk);
+      const label = isChineseUi()
+        ? type === 'insert'
+          ? `Agent 新增 +${added}`
+          : type === 'delete'
+            ? `Agent 删除 -${deleted}`
+            : `Agent 修改 +${added} -${deleted}`
+        : type === 'insert'
+          ? `Agent Added +${added}`
+          : type === 'delete'
+            ? `Agent Deleted -${deleted}`
+            : `Agent Modified +${added} -${deleted}`;
       const summary = preview
-        ? `$(diff) Agent Change +${added} -${deleted}  $(remove) ${preview}`
-        : `$(diff) Agent Change +${added} -${deleted}`;
+        ? `$(diff) ${label}  $(remove) ${preview}`
+        : `$(diff) ${label}`;
       lenses.push(
         new vscode.CodeLens(range, {
           title: summary,
@@ -168,48 +172,35 @@ class ReviewTreeProvider implements vscode.TreeDataProvider<ReviewTreeNode> {
   }
 
   getTreeItem(element: ReviewTreeNode): vscode.TreeItem {
-    if (element.nodeType === 'summary') {
-      const item = new vscode.TreeItem(
-        t(`共 ${element.lines} 行变动`, `${element.lines} changed line(s)`),
-        vscode.TreeItemCollapsibleState.None
-      );
-      item.description = `+${element.added} -${element.deleted}`;
-      item.tooltip = t('当前待确认的行级改动合计', 'Total pending line-level changes');
-      item.iconPath = new vscode.ThemeIcon('list-tree');
-      item.contextValue = 'summary';
-      item.id = 'summary';
-      return item;
-    }
-    const { state, hunk } = element;
-    const zh = isChineseUi();
-    const line = hunk.addedLines.length > 0 ? hunk.currentStartLine + 1 : hunk.baseStartLine + 1;
-    const item = new vscode.TreeItem(
-      `${state.relativePath}:L${line}`,
-      vscode.TreeItemCollapsibleState.None
+    const { state } = element;
+    const item = new vscode.TreeItem(state.relativePath, vscode.TreeItemCollapsibleState.None);
+    const tag =
+      state.changeKind === 'added'
+        ? t('新文件 ', 'NEW ')
+        : state.changeKind === 'deleted'
+          ? t('已删除 ', 'DELETED ')
+          : t('待确认 ', '');
+    item.description = `${tag}+${totalAddedLines(state)} -${totalDeletedLines(state)}${isChineseUi() ? ` · ${state.hunks.length} 处改动` : ''}`;
+    item.tooltip = new vscode.MarkdownString(t(
+      `**${state.relativePath}**\n\n待确认的 Agent 文件改动，共 ${state.hunks.length} 个变更块。逐块确认/撤回请在主编辑器内操作。`,
+      `**${state.relativePath}**\n\n${state.hunks.length} pending change block(s). Confirm or revert each block inside the editor.`
+    ));
+    item.iconPath = new vscode.ThemeIcon(
+      state.changeKind === 'added' ? 'diff-added' : state.changeKind === 'deleted' ? 'diff-removed' : 'diff-modified',
+      new vscode.ThemeColor(
+        state.changeKind === 'added'
+          ? 'gitDecoration.addedResourceForeground'
+          : state.changeKind === 'deleted'
+            ? 'gitDecoration.deletedResourceForeground'
+            : 'gitDecoration.modifiedResourceForeground'
+      )
     );
-    item.description = lineDetail(hunk, zh);
-    const tooltip = new vscode.MarkdownString();
-    tooltip.appendMarkdown(`**${state.relativePath}:L${line}**\n\n`);
-    if (hunk.deletedLines.length > 0) {
-      tooltip.appendText(zh ? '原内容（取消此改动时会恢复）：\n' : 'Removed (restored when cancelled):\n');
-      for (const line of hunk.deletedLines) {
-        tooltip.appendText(`- ${stripLineTerminator(line)}\n`);
-      }
-    }
-    if (hunk.addedLines.length > 0) {
-      tooltip.appendText(zh ? '\n新增内容（确认保存时会保留）：\n' : '\nAdded (kept when confirmed):\n');
-      for (const line of hunk.addedLines) {
-        tooltip.appendText(`+ ${stripLineTerminator(line)}\n`);
-      }
-    }
-    item.tooltip = tooltip;
-    item.iconPath = new vscode.ThemeIcon('sparkle', new vscode.ThemeColor('textLink.foreground'));
-    item.contextValue = 'hunk';
-    item.id = `hunk:${state.filePath}:${line}`;
+    item.contextValue = 'file';
+    item.id = `file:${state.filePath}`;
     item.command = {
-      command: 'agentDiffReview.openDiff',
-      title: t('打开并排对比', 'Open Side-by-Side Diff'),
-      arguments: [element.state.filePath]
+      command: 'agentDiffReview.openFile',
+      title: t('打开文件', 'Open File'),
+      arguments: [element]
     };
     return item;
   }
@@ -220,37 +211,10 @@ class ReviewTreeProvider implements vscode.TreeDataProvider<ReviewTreeNode> {
       return [];
     }
     if (!element) {
-      const nodes: ReviewTreeNode[] = [];
-      let added = 0;
-      let deleted = 0;
-      for (const state of service.getReviewStates()) {
-        added += totalAddedLines(state);
-        deleted += totalDeletedLines(state);
-        for (const hunk of state.hunks) {
-          nodes.push({ nodeType: 'hunk', state, hunk });
-        }
-      }
-      if (nodes.length > 0) {
-        nodes.push({ nodeType: 'summary', lines: nodes.length, added, deleted });
-      }
-      return nodes;
+      return service.getReviewStates().map((state) => ({ nodeType: 'file', state }));
     }
     return [];
   }
-}
-
-function lineDetail(hunk: DiffHunk, zh: boolean): string {
-  const oldLine = hunk.deletedLines.length > 0 ? stripLineTerminator(hunk.deletedLines[0]) : '';
-  const newLine = hunk.addedLines.length > 0 ? stripLineTerminator(hunk.addedLines[0]) : '';
-  let detail: string;
-  if (hunk.deletedLines.length > 0 && hunk.addedLines.length > 0) {
-    detail = `${zh ? '修改' : 'changed'}: ${oldLine} → ${newLine}`;
-  } else if (hunk.addedLines.length > 0) {
-    detail = `${zh ? '新增' : 'added'}: ${newLine}`;
-  } else {
-    detail = `${zh ? '删除' : 'removed'}: ${oldLine}`;
-  }
-  return detail.length > 100 ? `${detail.slice(0, 99)}…` : detail;
 }
 
 class AgentDiffExtension implements vscode.Disposable {
@@ -712,7 +676,7 @@ class AgentDiffExtension implements vscode.Disposable {
       return arg;
     }
     if (arg && typeof arg === 'object' && 'nodeType' in arg && 'state' in arg) {
-      return (arg as HunkNode).state.filePath;
+      return (arg as FileNode).state.filePath;
     }
     return vscode.window.activeTextEditor?.document.uri.fsPath;
   }
@@ -762,10 +726,6 @@ class AgentDiffExtension implements vscode.Disposable {
   private resolveHunkTarget(arg: unknown, hunkIndex: unknown): { filePath: string; hunkIndex: number } | undefined {
     if (typeof arg === 'string' && typeof hunkIndex === 'number') {
       return { filePath: arg, hunkIndex };
-    }
-    if (arg && typeof arg === 'object' && 'nodeType' in arg && 'state' in arg) {
-      const node = arg as HunkNode;
-      return { filePath: node.state.filePath, hunkIndex: node.hunk.index };
     }
     const editor = vscode.window.activeTextEditor;
     if (!editor || !this.service || editor.document.uri.scheme !== 'file') {

@@ -8,19 +8,19 @@
 - **编辑器内审阅**：
   - 新增/修改行使用编辑器主题的绿色背景高亮；
   - 被删除/替换的旧行以红色行尾预览展示，悬停可看完整旧行；
-  - 主编辑器第 1 行上方提供 **确认保存此文件 / 取消此文件更改**；每个 hunk 上方有 `Agent Change +N -M`、**确认保存**、**取消** CodeLens；中文界面显示中文按钮，其他语言自动显示英文。
+  - 主编辑器第 1 行上方提供 **确认保存此文件 / 取消此文件更改**；每个连续变更块上方有带类型的 CodeLens（`Agent 新增 +N` / `Agent 删除 -M` / `Agent 修改 +N -M`）、**确认保存**、**取消**；中文界面显示中文按钮，其他语言自动显示英文。
   - 编辑器标题栏（右上角）在当前文件有待确认改动时显示确认保存与取消两个快捷图标；命令完成后状态栏给出简短反馈。
 - **编辑后确认/回退**：在主编辑器直接输入或修改代码（即使尚未保存）会立即成为待确认改动；`确认保存` 会保存当前编辑内容并推进 baseline，`取消` 会恢复 baseline。
 - **精确回滚**：
   - `Accept` 只推进本地 baseline，不重写工作区文件。
   - `Reject` 只还原该 hunk；打开中的文档通过 `WorkspaceEdit` 写回，可继续保留 VS Code 的撤销记录。
   - 新文件的所有内容被拒绝后删除该文件；被删除的文件可恢复；重命名按删除旧文件 + 新增新文件处理。
-- **侧边栏 `Agent Diff Review`**：标题为“待确认改动 · Review Queue”，直接列出每一行待确认改动，格式为 `文件路径:L行号` 加“修改：旧→新 / 新增 / 删除”摘要；每行提供确认与撤回，成功后该行立即消失，底部节点汇总剩余行数和 `+N -M`。
+- **侧边栏 `Agent Diff Review`**：标题为“待确认改动 · Review Queue”，只展示文件级待确认列表（文件状态、改动块数量与 `+N -M`），不展开 hunk/行明细；文件级可确认或取消，逐块操作在编辑器 CodeLens 中完成。
 - **状态栏**：显示 `Agent Diff: N files (+X -Y)`，点击打开审阅视图。
 - **Git 集成**：`Sync Git Changes` 载入所有未提交改动（包括 staged、unstaged、untracked、删除和重命名），baseline 为 Git HEAD。
 - **Set Checkpoint**：把已知文件和待审文件此刻内容设为新的干净 baseline。
 - **原生并排 diff**：`Open Side-by-Side Diff` 使用 `vscode.diff` 展示 baseline 与当前快照。
-- **Git 按行自动同步**：插件定时比较 Git HEAD 与当前 baseline；已提交/合并进 HEAD 的行自动确认并从队列移除，未提交的行保留待确认，支持部分提交。仅通过一条短暂信息通知（toast）列出已合并的文件、行号范围与剩余行数，不在侧边栏保留常驻节点。
+- **Git 自动同步**：插件定时比较 Git HEAD 与当前 baseline；已提交/合并的部分自动确认并从队列移除，未提交部分仍按变更块保留待确认，支持部分提交。仅通过一条短暂信息通知（toast）列出已合并的文件、变更块行号范围与剩余待确认数，不在侧边栏保留常驻节点。
 - **本地持久化**：baseline 保存在 VS Code 的 `globalStorageUri/workspaces/<workspace-hash>/baselines.json`，不上传源码、无网络代码。
 
 ## 安装
@@ -28,7 +28,7 @@
 在仓库根目录执行 `npm --prefix vscode-extension run package`，或在交付目录使用现成的 `.vsix`：
 
 ```bash
-code --install-extension agent-diff-review-0.5.1.vsix
+code --install-extension agent-diff-review-0.6.0.vsix
 ```
 
 也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后在 VS Code 扩展页确认 **Agent Diff Review** 已启用，重新加载窗口。
@@ -77,7 +77,7 @@ cd vscode-extension
 npm install
 npm test          # TypeScript 编译 + 18 个核心单测
 npm run compile   # 生成 dist/extension.js
-npm run package   # 生成 agent-diff-review-0.5.1.vsix
+npm run package   # 生成 agent-diff-review-0.6.0.vsix
 ```
 
 此外，本次交付在真实 VS Code `1.141.0` 扩展宿主中运行过集成测试：扩展激活、命令注册、`FileSystemWatcher` 检测外部写入、CodeLens 提供器返回 Accept/Reject、单 hunk Accept 不改文件、Reject 只写回剩余 hunk，均通过。

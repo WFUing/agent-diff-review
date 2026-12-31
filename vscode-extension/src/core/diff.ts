@@ -101,55 +101,7 @@ export function computeHunks(baselineContent: string, currentContent: string): D
   if (aCursor < a.length || bCursor < b.length) {
     hunks.push(createHunk(hunkIndex, a, b, aCursor, a.length, bCursor, b.length));
   }
-  return splitIntoLineHunks(hunks);
-}
-
-/**
- * Splits contiguous change blocks into one changed line per review unit. Modified lines are paired
- * one-to-one; extra old/new lines become individual deletions/insertions.
- */
-function splitIntoLineHunks(blocks: DiffHunk[]): DiffHunk[] {
-  const lineHunks: DiffHunk[] = [];
-  let index = 0;
-  for (const block of blocks) {
-    const deleted = block.deletedLines;
-    const added = block.addedLines;
-    const paired = Math.min(deleted.length, added.length);
-    for (let i = 0; i < paired; i++) {
-      lineHunks.push({
-        index: index++,
-        baseStartLine: block.baseStartLine + i,
-        baseEndLine: block.baseStartLine + i + 1,
-        currentStartLine: block.currentStartLine + i,
-        currentEndLine: block.currentStartLine + i + 1,
-        deletedLines: [deleted[i]],
-        addedLines: [added[i]]
-      });
-    }
-    for (let i = paired; i < deleted.length; i++) {
-      lineHunks.push({
-        index: index++,
-        baseStartLine: block.baseStartLine + i,
-        baseEndLine: block.baseStartLine + i + 1,
-        currentStartLine: block.currentStartLine + paired,
-        currentEndLine: block.currentStartLine + paired,
-        deletedLines: [deleted[i]],
-        addedLines: []
-      });
-    }
-    for (let i = paired; i < added.length; i++) {
-      lineHunks.push({
-        index: index++,
-        baseStartLine: block.baseStartLine + paired,
-        baseEndLine: block.baseStartLine + paired,
-        currentStartLine: block.currentStartLine + i,
-        currentEndLine: block.currentStartLine + i + 1,
-        deletedLines: [],
-        addedLines: [added[i]]
-      });
-    }
-  }
-  return lineHunks;
+  return hunks;
 }
 
 function createHunk(

@@ -8,7 +8,6 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import io.github.wfuing.aidiffreview.service.ReviewSessionService;
 
 import javax.swing.JButton;
-import javax.swing.JLabel;
 import java.awt.Component;
 import java.awt.Container;
 import java.io.IOException;
@@ -47,32 +46,14 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             assertNotNull(service.getStateForPath(path));
 
             List<String> pendingButtons = buttonTexts(panel);
-            assertTrue("line-level Confirm button missing: " + pendingButtons,
-                    pendingButtons.contains("Confirm") || pendingButtons.contains("确认"));
-            assertTrue("line-level Revert button missing: " + pendingButtons,
-                    pendingButtons.contains("Revert") || pendingButtons.contains("撤回"));
-
-            panel.applyResponsiveLayout(360);
-            List<String> compactLabels = labelTexts(panel);
-            assertTrue("narrow tool window should show only the file name: " + compactLabels,
-                    compactLabels.stream().anyMatch(t -> t.contains("ReviewWorkbenchDemo.java") && !t.contains(": L2")));
-            assertFalse("narrow tool window must hide detailed line content",
-                    compactLabels.stream().anyMatch(t -> t.contains("ReviewWorkbenchDemo.java") && t.contains("value")));
-
-            panel.applyResponsiveLayout(800);
-            List<String> wideLabels = labelTexts(panel);
-            assertTrue("wide tool window should show file, line number and full change detail: " + wideLabels,
-                    wideLabels.stream().anyMatch(t -> t.contains("ReviewWorkbenchDemo.java")
-                            && t.contains(": L2") && t.contains("value")));
-
-            JButton confirm = findButton(panel, "Confirm", "确认");
-            assertNotNull(confirm);
-            confirm.doClick();
-            assertNull("confirming the only changed line should remove it from the list",
-                    service.getStateForPath(path));
-            List<String> afterConfirm = buttonTexts(panel);
-            assertFalse(afterConfirm.contains("Confirm") || afterConfirm.contains("确认"));
-            assertFalse(afterConfirm.contains("Revert") || afterConfirm.contains("撤回"));
+            assertFalse("hunk detail buttons should stay in the main editor only: " + pendingButtons,
+                    pendingButtons.contains("Confirm & Save") || pendingButtons.contains("确认保存"));
+            assertFalse("hunk detail buttons should stay in the main editor only: " + pendingButtons,
+                    pendingButtons.contains("Cancel") || pendingButtons.contains("取消"));
+            assertTrue("file-level Save File button missing: " + pendingButtons,
+                    pendingButtons.contains("Save File") || pendingButtons.contains("确认此文件"));
+            assertTrue("file-level Cancel File button missing: " + pendingButtons,
+                    pendingButtons.contains("Cancel File") || pendingButtons.contains("取消此文件"));
         } finally {
             panel.dispose();
             service.acceptAll();
@@ -83,54 +64,6 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
         List<String> texts = new ArrayList<>();
         collectButtons(root, texts);
         return texts;
-    }
-
-    private static JButton findButton(Container root, String... labels) {
-        if (root instanceof JButton) {
-            String text = ((JButton) root).getText();
-            for (String label : labels) {
-                if (label.equals(text)) {
-                    return (JButton) root;
-                }
-            }
-        }
-        if (root instanceof Container) {
-            for (Component child : ((Container) root).getComponents()) {
-                if (child instanceof Container) {
-                    JButton found = findButton((Container) child, labels);
-                    if (found != null) {
-                        return found;
-                    }
-                } else if (child instanceof JButton) {
-                    for (String label : labels) {
-                        if (label.equals(((JButton) child).getText())) {
-                            return (JButton) child;
-                        }
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    private static List<String> labelTexts(Container root) {
-        List<String> texts = new ArrayList<>();
-        collectLabels(root, texts);
-        return texts;
-    }
-
-    private static void collectLabels(Component component, List<String> texts) {
-        if (component instanceof JLabel) {
-            String text = ((JLabel) component).getText();
-            if (text != null) {
-                texts.add(text);
-            }
-        }
-        if (component instanceof Container) {
-            for (Component child : ((Container) component).getComponents()) {
-                collectLabels(child, texts);
-            }
-        }
     }
 
     private static void collectButtons(Component component, List<String> texts) {
