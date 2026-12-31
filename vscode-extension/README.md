@@ -19,6 +19,7 @@
 - **Git 集成**：`Sync Git Changes` 载入所有未提交改动（包括 staged、unstaged、untracked、删除和重命名），baseline 为 Git HEAD。
 - **Set Checkpoint**：把已知文件和待审文件此刻内容设为新的干净 baseline。
 - **原生并排 diff**：`Open Side-by-Side Diff` 使用 `vscode.diff` 展示 baseline 与当前快照。
+- **Git 自动同步**：插件定时检查 Git HEAD；当待确认文件已经提交/合并进 Git 且工作区无剩余差异时，自动确认并从待确认队列移除，同时在侧边栏“已与 Git 同步”节点和通知中列出这些文件名。仍有未提交改动的文件不会被移除。
 - **本地持久化**：baseline 保存在 VS Code 的 `globalStorageUri/workspaces/<workspace-hash>/baselines.json`，不上传源码、无网络代码。
 
 ## 安装
@@ -26,7 +27,7 @@
 在仓库根目录执行 `npm --prefix vscode-extension run package`，或在交付目录使用现成的 `.vsix`：
 
 ```bash
-code --install-extension agent-diff-review-0.2.0.vsix
+code --install-extension agent-diff-review-0.3.0.vsix
 ```
 
 也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后在 VS Code 扩展页确认 **Agent Diff Review** 已启用，重新加载窗口。
@@ -73,9 +74,9 @@ code --install-extension agent-diff-review-0.2.0.vsix
 ```bash
 cd vscode-extension
 npm install
-npm test          # TypeScript 编译 + 15 个核心单测
+npm test          # TypeScript 编译 + 16 个核心单测
 npm run compile   # 生成 dist/extension.js
-npm run package   # 生成 agent-diff-review-0.2.0.vsix
+npm run package   # 生成 agent-diff-review-0.3.0.vsix
 ```
 
 此外，本次交付在真实 VS Code `1.141.0` 扩展宿主中运行过集成测试：扩展激活、命令注册、`FileSystemWatcher` 检测外部写入、CodeLens 提供器返回 Accept/Reject、单 hunk Accept 不改文件、Reject 只写回剩余 hunk，均通过。

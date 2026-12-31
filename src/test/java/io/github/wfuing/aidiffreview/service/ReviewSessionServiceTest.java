@@ -249,6 +249,36 @@ public class ReviewSessionServiceTest extends BasePlatformTestCase {
         }
     }
 
+    public void testCommittedAgentChangeAutoResolvesAndExposesMergedFileName() throws Exception {
+        String original = "class Merged { int value = 1; }\n";
+        String updated = "class Merged { int value = 2; }\n";
+        VirtualFile file = createFile("Merged.java", original);
+        runGit("init");
+        runGit("config", "user.email", "agent-diff-review-test@example.invalid");
+        runGit("config", "user.name", "Agent Diff Review Test");
+        runGit("add", "Merged.java");
+        runGit("commit", "-qm", "initial");
+
+        service.captureBaselineForContent(file.getPath(), original);
+        writeFile(file, updated);
+        service.markFileChanged(file.getPath());
+        service.flushPendingChanges();
+        assertNotNull("agent edit should be pending before commit", service.getStateForPath(file.getPath()));
+
+        runGit("add", "Merged.java");
+        runGit("commit", "-qm", "agent changes merged");
+        service.reconcileWithGitNow();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (service.getStateForPath(file.getPath()) != null && System.nanoTime() < deadline) {
+            Thread.sleep(50);
+        }
+
+        assertNull("committed change should no longer be pending", service.getStateForPath(file.getPath()));
+        assertEquals(updated, AiDiffReviewSettings.getInstance(getProject()).getBaseline(file.getPath()));
+        assertNotNull(service.getLastGitResolution());
+        assertTrue(service.getLastGitResolution().getFiles().contains("Merged.java"));
+    }
+
     private void runGit(String... args) throws Exception {
         String[] command = new String[args.length + 3];
         command[0] = "git";

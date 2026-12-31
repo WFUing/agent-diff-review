@@ -8,7 +8,7 @@ import {
   rejectHunk,
   stripLineTerminator
 } from './diff';
-import { collectGitChanges, readGitHead } from './git';
+import { collectGitChanges, hasUncommittedDiff, isTrackedAtHead, readGitHead, readGitHeadSha } from './git';
 import {
   isIgnoredPath,
   isInsideProject,
@@ -29,6 +29,12 @@ export interface FileReviewState {
   hunks: DiffHunk[];
   lastUpdatedAt: number;
   externalChangeDetected: boolean;
+}
+
+export interface GitResolutionNotice {
+  commit: string;
+  files: string[];
+  timestamp: number;
 }
 
 export interface FileAdapter {
@@ -69,6 +75,8 @@ export interface ReviewSessionOptions {
   useGitBaselineFallback?: boolean;
   adapter?: FileAdapter;
   debounceMs?: number;
+  /** Enables automatic Git commit/merge reconciliation when greater than zero. */
+  gitPollIntervalMs?: number;
 }
 
 export interface DisposableListener {
@@ -101,6 +109,9 @@ export class ReviewSessionService {
   private persistDirty = false;
   private disposed = false;
   private operationChain: Promise<void> = Promise.resolve();
+  private readonly gitPollIntervalMs: number;
+  private gitPollTimer: NodeJS.Timeout | undefined;
+  private lastGitResolution: GitResolutionNotice | undefined;
 
   constructor(options: ReviewSessionOptions) {
     this.rootPath = path.resolve(options.rootPath);
@@ -108,11 +119,18 @@ export class ReviewSessionService {
     this.baselinesFile = path.join(this.storageDir, 'baselines.json');
     this.adapter = options.adapter ?? new NodeFileAdapter();
     this.debounceMs = options.debounceMs ?? 250;
+    this.gitPollIntervalMs = options.gitPollIntervalMs ?? 0;
     this.options = {
       watchExternalChanges: options.watchExternalChanges ?? true,
       useGitBaselineFallback: options.useGitBaselineFallback ?? true
     };
     this.loadBaselines();
+    if (this.gitPollIntervalMs > 0) {
+      this.gitPollTimer = setInterval(() => {
+        void this.reconcileWithGit().catch(() => undefined);
+      }, this.gitPollIntervalMs);
+      this.gitPollTimer.unref?.();
+    }
   }
 
   onDidChange(listener: () => void): DisposableListener {
@@ -213,6 +231,10 @@ export class ReviewSessionService {
 
   getBaseline(filePath: string): string | undefined {
     return this.baselines.get(filePath);
+  }
+
+  getLastGitResolution(): GitResolutionNotice | undefined {
+    return this.lastGitResolution;
   }
 
   // ------------------------------------------------------------------
@@ -528,6 +550,58 @@ export class ReviewSessionService {
     });
   }
 
+  /**
+   * Automatically resolves pending files whose reviewed content is already committed/merged into
+   * Git HEAD. Files with any remaining uncommitted diff stay pending. Returns resolved relative
+   * paths in sorted order and records a notice for the UI.
+   */
+  reconcileWithGit(): Promise<string[]> {
+    return this.enqueue(async () => {
+      if (this.disposed || this.states.size === 0) {
+        return [];
+      }
+      const head = await readGitHeadSha(this.rootPath);
+      if (!head) {
+        return [];
+      }
+      const snapshot = [...this.states.values()].sort((a, b) =>
+        a.relativePath.localeCompare(b.relativePath, undefined, { sensitivity: 'base' })
+      );
+      const resolved: string[] = [];
+      for (const state of snapshot) {
+        if (this.states.get(state.filePath) !== state) {
+          continue;
+        }
+        let committed = false;
+        if (state.changeKind === 'deleted') {
+          committed = !existsSync(state.filePath) && !(await isTrackedAtHead(this.rootPath, state.filePath));
+        } else {
+          const live = await this.readTextFile(state.filePath);
+          if (live !== state.currentContent) {
+            continue;
+          }
+          const tracked = await isTrackedAtHead(this.rootPath, state.filePath);
+          if (!tracked) {
+            continue;
+          }
+          const dirty = await hasUncommittedDiff(this.rootPath, state.filePath);
+          committed = dirty === false;
+        }
+        if (!committed) {
+          continue;
+        }
+        this.setBaseline(state.filePath, state.changeKind === 'deleted' ? '' : state.currentContent);
+        this.states.delete(state.filePath);
+        resolved.push(state.relativePath);
+      }
+      if (resolved.length > 0) {
+        this.lastGitResolution = { commit: head, files: resolved, timestamp: Date.now() };
+        this.fireChange();
+      }
+      return resolved;
+    });
+  }
+
   captureCheckpoint(): Promise<boolean> {
     return this.enqueue(async () => {
       if (this.disposed) {
@@ -756,6 +830,10 @@ export class ReviewSessionService {
     if (this.persistTimer) {
       clearTimeout(this.persistTimer);
       this.persistTimer = undefined;
+    }
+    if (this.gitPollTimer) {
+      clearInterval(this.gitPollTimer);
+      this.gitPollTimer = undefined;
     }
     this.persistNow();
     this.listeners.clear();

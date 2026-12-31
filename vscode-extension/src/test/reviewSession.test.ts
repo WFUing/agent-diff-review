@@ -235,3 +235,42 @@ test('build output and paths outside the workspace are ignored', async () => {
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test('committed or merged agent changes auto-resolve and report their file names', async () => {
+  const { base, root, storage } = tempProject();
+  try {
+    initGit(root, {
+      'Modified.java': 'class Modified { int value = 1; }\n',
+      'Deleted.java': 'class Deleted {}\n'
+    });
+    const modifiedPath = path.join(root, 'Modified.java');
+    const deletedPath = path.join(root, 'Deleted.java');
+    const addedPath = path.join(root, 'Added.java');
+    writeFileSync(modifiedPath, 'class Modified { int value = 2; }\n');
+    rmSync(deletedPath);
+    writeFileSync(addedPath, 'class Added {}\n');
+    const service = new ReviewSessionService({ rootPath: root, storageDir: storage, debounceMs: 5 });
+    service.captureBaselineForContent(modifiedPath, 'class Modified { int value = 1; }\n');
+    service.captureBaselineForContent(deletedPath, 'class Deleted {}\n');
+    service.captureBaselineForContent(addedPath, '');
+    service.markFileChanged(modifiedPath);
+    service.markFileDeleted(deletedPath);
+    service.markFileCreated(addedPath);
+    await service.flushPendingChanges();
+    assert.equal(service.getReviewStates().length, 3);
+
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'agent changes merged');
+    const resolved = await service.reconcileWithGit();
+
+    assert.deepEqual(resolved, ['Added.java', 'Deleted.java', 'Modified.java']);
+    assert.equal(service.hasPendingChanges(), false);
+    assert.deepEqual(service.getLastGitResolution()?.files, resolved);
+    assert.equal(service.getBaseline(modifiedPath), 'class Modified { int value = 2; }\n');
+    assert.equal(service.getBaseline(deletedPath), '');
+    assert.equal(service.getBaseline(addedPath), 'class Added {}\n');
+    service.dispose();
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

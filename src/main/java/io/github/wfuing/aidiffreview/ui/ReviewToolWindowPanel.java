@@ -59,6 +59,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private static final JBColor GREEN_FILL = new JBColor(new Color(0x1F883D), new Color(0x238636));
     private static final JBColor RED = new JBColor(new Color(0xCF222E), new Color(0xF85149));
     private static final JBColor RED_SOFT = new JBColor(new Color(0xFFEBE9), new Color(0x4A2727));
+    private static final JBColor GREEN_SOFT = new JBColor(new Color(0xEAF7EE), new Color(0x1B3A26));
     private static final JBColor NEUTRAL_BTN = new JBColor(new Color(0xF6F8FA), new Color(0x323438));
 
     private final Project project;
@@ -67,6 +68,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private final ReviewSessionService service;
     private final JBLabel statsLabel = new JBLabel();
     private final JPanel cardsPanel = new JPanel();
+    private final JPanel gitNoticePanel = new JPanel(new BorderLayout());
     private final RoundButton confirmAllButton;
     private final RoundButton cancelAllButton;
     private final RoundButton checkpointButton;
@@ -105,7 +107,13 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 NEUTRAL_BTN, BORDER, null, false, 5, 10
         );
 
-        add(buildHeader(zh), BorderLayout.NORTH);
+        gitNoticePanel.setOpaque(false);
+        JPanel north = new JPanel();
+        north.setOpaque(false);
+        north.setLayout(new BoxLayout(north, BoxLayout.Y_AXIS));
+        north.add(buildHeader(zh));
+        north.add(gitNoticePanel);
+        add(north, BorderLayout.NORTH);
         add(buildScrollableCards(), BorderLayout.CENTER);
 
         wireTopActions();
@@ -252,6 +260,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 statsLabel.setText("<html><span style='color:#8B949E'>"
                         + (zh ? "全部已处理" : "all clear") + "</span></html>");
             }
+            refreshGitNotice(zh, totalHunks);
 
             cardsPanel.removeAll();
             if (!hasChanges) {
@@ -272,6 +281,43 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         } else {
             ApplicationManager.getApplication().invokeLater(task);
         }
+    }
+
+    private void refreshGitNotice(boolean zh, int pendingHunks) {
+        gitNoticePanel.removeAll();
+        ReviewSessionService.GitResolutionNotice notice = service != null ? service.getLastGitResolution() : null;
+        if (notice == null || notice.getFiles().isEmpty()) {
+            gitNoticePanel.setVisible(false);
+            return;
+        }
+        List<String> files = notice.getFiles();
+        int shownCount = Math.min(files.size(), 8);
+        String shown = String.join(zh ? "、" : ", ", files.subList(0, shownCount))
+                + (files.size() > shownCount ? (zh ? " 等 " + files.size() + " 个" : " … " + files.size() + " total") : "");
+        String prefix = pendingHunks == 0
+                ? (zh ? "已与 Git 同步，以下文件已提交/合并并自动确认：" : "Synced with Git. Committed/merged and auto-confirmed: ")
+                : (zh ? "最近与 Git 同步，以下文件已自动确认：" : "Recently synced with Git and auto-confirmed: ");
+        JBLabel label = new JBLabel("<html><b>" + (zh ? "Git 已合并" : "Merged in Git") + "</b> &nbsp; "
+                + escapeHtml(prefix + shown) + "</html>");
+        label.setFont(label.getFont().deriveFont(12f));
+        label.setToolTipText(String.join(zh ? "、" : ", ", files));
+        RoundedPanel banner = new RoundedPanel(GREEN_SOFT, GREEN, 10);
+        banner.setLayout(new BorderLayout());
+        banner.setBorder(JBUI.Borders.empty(7, 10));
+        banner.add(label, BorderLayout.CENTER);
+        JPanel holder = new JPanel(new BorderLayout());
+        holder.setOpaque(false);
+        holder.setBorder(JBUI.Borders.empty(0, 14, 8, 14));
+        holder.add(banner, BorderLayout.CENTER);
+        gitNoticePanel.add(holder, BorderLayout.CENTER);
+        gitNoticePanel.setVisible(true);
+    }
+
+    private static String escapeHtml(String text) {
+        return text.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
     }
 
     private JComponent buildEmptyState(boolean zh) {

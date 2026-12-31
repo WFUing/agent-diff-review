@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promises as fs, existsSync } from 'node:fs';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
@@ -70,6 +70,70 @@ export async function readGitHead(filePath: string): Promise<string | null> {
   }
   const buffer = await gitBuffer(['-C', root, 'show', `HEAD:${relative}`], root);
   return buffer ? buffer.toString('utf8') : null;
+}
+
+export async function readGitHeadSha(workspaceRoot: string): Promise<string | null> {
+  const root = findGitRoot(workspaceRoot);
+  if (!root) {
+    return null;
+  }
+  const output = await gitText(['-C', root, 'rev-parse', 'HEAD'], root);
+  return output ? output.trim() : null;
+}
+
+export async function isTrackedAtHead(workspaceRoot: string, filePath: string): Promise<boolean> {
+  const root = findGitRoot(workspaceRoot);
+  if (!root) {
+    return false;
+  }
+  const relative = path.relative(root, filePath).split(path.sep).join('/');
+  if (!relative || relative.startsWith('../')) {
+    return false;
+  }
+  const output = await gitText(['-C', root, 'ls-tree', '-z', 'HEAD', '--', relative], root);
+  return Boolean(output && output.length > 0);
+}
+
+export async function hasUncommittedDiff(workspaceRoot: string, filePath: string): Promise<boolean | null> {
+  const root = findGitRoot(workspaceRoot);
+  if (!root) {
+    return null;
+  }
+  const relative = path.relative(root, filePath).split(path.sep).join('/');
+  if (!relative || relative.startsWith('../')) {
+    return null;
+  }
+  const code = await gitExitCode(['-C', root, 'diff', '--quiet', 'HEAD', '--', relative], root);
+  if (code === null) {
+    return null;
+  }
+  return code !== 0;
+}
+
+function gitExitCode(args: string[], cwd: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    const child = spawn('git', args, { cwd, stdio: 'ignore' });
+    let settled = false;
+    const finish = (code: number | null) => {
+      if (!settled) {
+        settled = true;
+        resolve(code);
+      }
+    };
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(null);
+    }, GIT_TIMEOUT_MS);
+    timer.unref?.();
+    child.on('error', () => {
+      clearTimeout(timer);
+      finish(null);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      finish(code);
+    });
+  });
 }
 
 async function readWorkingFile(root: string, relativePath: string): Promise<string | null> {

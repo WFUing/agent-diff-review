@@ -20,6 +20,7 @@ import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.util.Alarm;
+import com.intellij.util.concurrency.AppExecutorUtil;
 import io.github.wfuing.aidiffreview.diff.HunkApplier;
 import io.github.wfuing.aidiffreview.diff.LineDiffEngine;
 import io.github.wfuing.aidiffreview.model.ChangeKind;
@@ -33,6 +34,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -43,11 +45,14 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -83,6 +88,10 @@ public class ReviewSessionService implements Disposable {
     private final Set<String> pendingCreatedPaths = ConcurrentHashMap.newKeySet();
     private final Set<String> pendingDeletedPaths = ConcurrentHashMap.newKeySet();
 
+    private final AtomicBoolean gitReconcileInFlight = new AtomicBoolean(false);
+    private final ScheduledFuture<?> gitPollFuture;
+    private volatile @Nullable GitResolutionNotice lastGitResolution;
+
     private volatile boolean disposed;
 
     public ReviewSessionService(Project project) {
@@ -95,6 +104,40 @@ public class ReviewSessionService implements Disposable {
                 baselines.putAll(settings.getAllBaselines());
             }
         }
+        this.gitPollFuture = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(() -> {
+            if (!disposed && !project.isDisposed()) {
+                reconcileWithGitNow();
+            }
+        }, 1500, 2500, TimeUnit.MILLISECONDS);
+    }
+
+    /** Files that were auto-confirmed after a Git commit/merge was detected. */
+    public static final class GitResolutionNotice {
+        private final String commit;
+        private final List<String> files;
+        private final long timestamp;
+
+        private GitResolutionNotice(String commit, List<String> files, long timestamp) {
+            this.commit = commit;
+            this.files = Collections.unmodifiableList(new ArrayList<>(files));
+            this.timestamp = timestamp;
+        }
+
+        public String getCommit() {
+            return commit;
+        }
+
+        public List<String> getFiles() {
+            return files;
+        }
+
+        public long getTimestamp() {
+            return timestamp;
+        }
+    }
+
+    public @Nullable GitResolutionNotice getLastGitResolution() {
+        return lastGitResolution;
     }
 
     public static ReviewSessionService getInstance(@NotNull Project project) {
@@ -890,6 +933,180 @@ public class ReviewSessionService implements Disposable {
         }
     }
 
+    /**
+     * Reconciles pending review items with Git HEAD. A file is auto-confirmed only when its reviewed
+     * snapshot is identical to the current working file, HEAD tracks it, and there is no remaining
+     * uncommitted diff. Uncommitted edits keep their pending state.
+     */
+    public int reconcileWithGitNow() {
+        if (disposed || project.isDisposed() || !gitReconcileInFlight.compareAndSet(false, true)) {
+            return 0;
+        }
+        try {
+            List<FileReviewState> snapshot;
+            synchronized (lock) {
+                if (states.isEmpty()) {
+                    return 0;
+                }
+                snapshot = new ArrayList<>(states.values());
+            }
+            String basePath = project.getBasePath();
+            if (basePath == null) {
+                return 0;
+            }
+            File gitRoot = findGitRoot(new File(basePath));
+            if (gitRoot == null) {
+                return 0;
+            }
+            String head = runGitCapture(gitRoot, "rev-parse", "HEAD");
+            if (head == null || head.isBlank()) {
+                return 0;
+            }
+            head = head.trim();
+            List<String> resolved = new ArrayList<>();
+            for (FileReviewState state : snapshot) {
+                if (disposed) {
+                    return 0;
+                }
+                String filePath = state.getFilePath();
+                String relativeToGit = relativeToGitRoot(gitRoot, filePath);
+                if (relativeToGit == null) {
+                    continue;
+                }
+                boolean committed;
+                if (state.getChangeKind() == ChangeKind.DELETED) {
+                    committed = !Files.exists(Paths.get(filePath))
+                            && !isTrackedAtGitHead(gitRoot, head, relativeToGit);
+                } else {
+                    String live = readCurrentContent(filePath);
+                    if (live == null || !live.equals(state.getCurrentContent())) {
+                        continue;
+                    }
+                    if (!isTrackedAtGitHead(gitRoot, head, relativeToGit)) {
+                        continue;
+                    }
+                    Integer exit = runGitExitCode(gitRoot, "diff", "--quiet", "HEAD", "--", relativeToGit);
+                    committed = exit != null && exit == 0;
+                }
+                if (!committed) {
+                    continue;
+                }
+                synchronized (lock) {
+                    if (states.get(filePath) == state) {
+                        String accepted = state.getChangeKind() == ChangeKind.DELETED ? "" : state.getCurrentContent();
+                        baselines.put(filePath, accepted);
+                        setPersistedBaseline(filePath, accepted);
+                        states.remove(filePath);
+                        resolved.add(relativize(filePath));
+                    }
+                }
+            }
+            if (!resolved.isEmpty()) {
+                Collections.sort(resolved, String.CASE_INSENSITIVE_ORDER);
+                lastGitResolution = new GitResolutionNotice(head, resolved, System.currentTimeMillis());
+                notifyListeners();
+                notifyGitResolved(resolved);
+            }
+            return resolved.size();
+        } finally {
+            gitReconcileInFlight.set(false);
+        }
+    }
+
+    private static @Nullable String relativeToGitRoot(File gitRoot, String filePath) {
+        try {
+            Path rootPath = gitRoot.toPath().toAbsolutePath().normalize();
+            Path file = Paths.get(filePath).toAbsolutePath().normalize();
+            if (!file.startsWith(rootPath)) {
+                return null;
+            }
+            return rootPath.relativize(file).toString().replace(File.separatorChar, '/');
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isTrackedAtGitHead(File gitRoot, String head, String relativePath) {
+        Integer exit = runGitExitCode(gitRoot, "cat-file", "-e", head + ":" + relativePath);
+        return exit != null && exit == 0;
+    }
+
+    private static @Nullable Integer runGitExitCode(File gitRoot, String... args) {
+        try {
+            List<String> command = new ArrayList<>();
+            command.add("git");
+            command.add("-C");
+            command.add(gitRoot.getAbsolutePath());
+            Collections.addAll(command, args);
+            Process process = new ProcessBuilder(command)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            if (!process.waitFor(GIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return null;
+            }
+            return process.exitValue();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static @Nullable String runGitCapture(File gitRoot, String... args) {
+        try {
+            List<String> command = new ArrayList<>();
+            command.add("git");
+            command.add("-C");
+            command.add(gitRoot.getAbsolutePath());
+            Collections.addAll(command, args);
+            Process process = new ProcessBuilder(command)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            byte[] out = process.getInputStream().readAllBytes();
+            if (!process.waitFor(GIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return null;
+            }
+            return process.exitValue() == 0 ? new String(out, StandardCharsets.UTF_8) : null;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void notifyGitResolved(List<String> files) {
+        Runnable notifier = () -> {
+            if (disposed || project.isDisposed()) {
+                return;
+            }
+            boolean zh = "zh".equalsIgnoreCase(Locale.getDefault().getLanguage());
+            int shownCount = Math.min(files.size(), 10);
+            String shown = String.join(zh ? "、" : ", ", files.subList(0, shownCount))
+                    + (files.size() > shownCount ? (zh ? " 等" : " …") : "");
+            String message = zh
+                    ? "检测到 Git 提交/合并，已自动确认 " + files.size() + " 个文件，不再待审阅：" + shown
+                    : "Git commit/merge detected. Auto-confirmed " + files.size() + " file(s): " + shown;
+            try {
+                NotificationGroupManager.getInstance()
+                        .getNotificationGroup("Agent Diff Review")
+                        .createNotification("Agent Diff Review", message, NotificationType.INFORMATION)
+                        .notify(project);
+            } catch (Throwable ignored) {
+                // The tool window still shows the synced file names when notifications are unavailable.
+            }
+        };
+        if (ApplicationManager.getApplication().isDispatchThread()) {
+            notifier.run();
+        } else {
+            ApplicationManager.getApplication().invokeLater(notifier);
+        }
+    }
+
     private @Nullable String safeRevisionContent(ContentRevision revision) {
         try {
             return ReadAction.compute(revision::getContent);
@@ -1217,6 +1434,7 @@ public class ReviewSessionService implements Disposable {
     @Override
     public void dispose() {
         disposed = true;
+        gitPollFuture.cancel(true);
         scanAlarm.dispose();
         listeners.clear();
         synchronized (lock) {

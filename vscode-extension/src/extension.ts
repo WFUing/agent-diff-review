@@ -5,6 +5,7 @@ import { DiffHunk, hunkAnchorLine, stripLineTerminator } from './core/diff';
 import {
   FileAdapter,
   FileReviewState,
+  GitResolutionNotice,
   ReviewSessionService,
   shortenDeletedPreview,
   totalAddedLines,
@@ -23,6 +24,19 @@ interface HunkNode {
 }
 
 type ReviewTreeNode = FileNode | HunkNode;
+
+interface GitNoticeNode {
+  nodeType: 'gitNotice';
+  notice: GitResolutionNotice;
+}
+
+interface GitNoticeFileNode {
+  nodeType: 'gitNoticeFile';
+  relativePath: string;
+  notice: GitResolutionNotice;
+}
+
+type ReviewTreeElement = ReviewTreeNode | GitNoticeNode | GitNoticeFileNode;
 
 function isChineseUi(): boolean {
   return vscode.env.language.toLowerCase().startsWith('zh');
@@ -155,8 +169,8 @@ class HunkCodeLensProvider implements vscode.CodeLensProvider {
   }
 }
 
-class ReviewTreeProvider implements vscode.TreeDataProvider<ReviewTreeNode> {
-  private readonly emitter = new vscode.EventEmitter<ReviewTreeNode | undefined | void>();
+class ReviewTreeProvider implements vscode.TreeDataProvider<ReviewTreeElement> {
+  private readonly emitter = new vscode.EventEmitter<ReviewTreeElement | undefined | void>();
   readonly onDidChangeTreeData = this.emitter.event;
 
   constructor(private readonly owner: AgentDiffExtension) {}
@@ -165,7 +179,34 @@ class ReviewTreeProvider implements vscode.TreeDataProvider<ReviewTreeNode> {
     this.emitter.fire();
   }
 
-  getTreeItem(element: ReviewTreeNode): vscode.TreeItem {
+  getTreeItem(element: ReviewTreeElement): vscode.TreeItem {
+    if (element.nodeType === 'gitNotice') {
+      const item = new vscode.TreeItem(
+        t('已与 Git 同步', 'Synced from Git'),
+        vscode.TreeItemCollapsibleState.Expanded
+      );
+      item.description = t(`${element.notice.files.length} 个文件已合并确认`, `${element.notice.files.length} merged & confirmed`);
+      item.tooltip = t(
+        `检测到 Git 提交/合并，以下改动已自动确认，不再留在待审阅队列：\n${element.notice.files.join('、')}`,
+        `Git commit/merge detected. These changes were confirmed automatically:\n${element.notice.files.join(', ')}`
+      );
+      item.iconPath = new vscode.ThemeIcon('checklist', new vscode.ThemeColor('gitDecoration.addedResourceForeground'));
+      item.contextValue = 'gitNotice';
+      item.id = `gitNotice:${element.notice.timestamp}`;
+      return item;
+    }
+    if (element.nodeType === 'gitNoticeFile') {
+      const item = new vscode.TreeItem(element.relativePath, vscode.TreeItemCollapsibleState.None);
+      item.description = t('已提交/合并', 'committed / merged');
+      item.tooltip = t(
+        `${element.relativePath} 已进入 Git HEAD 并自动确认。`,
+        `${element.relativePath} is now part of Git HEAD and was auto-confirmed.`
+      );
+      item.iconPath = new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('gitDecoration.addedResourceForeground'));
+      item.contextValue = 'gitNoticeFile';
+      item.id = `gitNoticeFile:${element.notice.timestamp}:${element.relativePath}`;
+      return item;
+    }
     if (element.nodeType === 'file') {
       const { state } = element;
       const item = new vscode.TreeItem(
@@ -241,13 +282,26 @@ class ReviewTreeProvider implements vscode.TreeDataProvider<ReviewTreeNode> {
     return item;
   }
 
-  getChildren(element?: ReviewTreeNode): ReviewTreeNode[] {
+  getChildren(element?: ReviewTreeElement): ReviewTreeElement[] {
     const service = this.owner.getService();
     if (!service) {
       return [];
     }
     if (!element) {
-      return service.getReviewStates().map((state) => ({ nodeType: 'file', state }));
+      const nodes: ReviewTreeElement[] = [];
+      const notice = service.getLastGitResolution();
+      if (notice && notice.files.length > 0) {
+        nodes.push({ nodeType: 'gitNotice', notice });
+      }
+      nodes.push(...service.getReviewStates().map((state): ReviewTreeElement => ({ nodeType: 'file', state })));
+      return nodes;
+    }
+    if (element.nodeType === 'gitNotice') {
+      return element.notice.files.map((relativePath): ReviewTreeElement => ({
+        nodeType: 'gitNoticeFile',
+        relativePath,
+        notice: element.notice
+      }));
     }
     if (element.nodeType === 'file') {
       return element.state.hunks.map((hunk) => ({ nodeType: 'hunk', state: element.state, hunk }));
@@ -267,6 +321,7 @@ class AgentDiffExtension implements vscode.Disposable {
   private service: ReviewSessionService | undefined;
   private workspaceRoot: string | undefined;
   private uiTimer: NodeJS.Timeout | undefined;
+  private lastNotifiedGitTimestamp = 0;
   overlayEnabled = true;
 
   constructor(private readonly context: vscode.ExtensionContext) {
@@ -500,10 +555,11 @@ class AgentDiffExtension implements vscode.Disposable {
       storageDir,
       watchExternalChanges: config.get<boolean>('watchExternalChanges', true),
       useGitBaselineFallback: config.get<boolean>('useGitBaselineFallback', true),
-      adapter: new VsCodeFileAdapter()
+      adapter: new VsCodeFileAdapter(),
+      gitPollIntervalMs: 2500
     });
     this.workspaceDisposables.push(
-      this.service.onDidChange(() => this.scheduleUiRefresh())
+      this.service.onDidChange(() => this.handleServiceChange())
     );
     const watcher = vscode.workspace.createFileSystemWatcher('**/*');
     this.workspaceDisposables.push(
@@ -529,6 +585,22 @@ class AgentDiffExtension implements vscode.Disposable {
     }
     this.service.rescanTrackedFiles();
     this.refreshUi();
+  }
+
+  private handleServiceChange(): void {
+    const notice = this.service?.getLastGitResolution();
+    if (notice && notice.timestamp !== this.lastNotifiedGitTimestamp) {
+      this.lastNotifiedGitTimestamp = notice.timestamp;
+      const names = notice.files.join(isChineseUi() ? '、' : ', ');
+      const summary = names.length > 220 ? `${names.slice(0, 219)}…` : names;
+      void vscode.window.showInformationMessage(
+        t(
+          `已与 Git 同步：${notice.files.length} 个文件已提交/合并并自动确认，不再待审阅。\n${summary}`,
+          `Synced with Git: ${notice.files.length} committed/merged file(s) were auto-confirmed and removed from review.\n${summary}`
+        )
+      );
+    }
+    this.scheduleUiRefresh();
   }
 
   private applyConfiguration(): void {
