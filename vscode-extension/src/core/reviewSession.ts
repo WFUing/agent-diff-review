@@ -8,7 +8,7 @@ import {
   rejectHunk,
   stripLineTerminator
 } from './diff';
-import { collectGitChanges, hasUncommittedDiff, isTrackedAtHead, readGitHead, readGitHeadSha } from './git';
+import { collectGitChanges, isTrackedAtHead, readGitHead, readGitHeadSha } from './git';
 import {
   isIgnoredPath,
   isInsideProject,
@@ -34,7 +34,16 @@ export interface FileReviewState {
 export interface GitResolutionNotice {
   commit: string;
   files: string[];
+  resolved: GitResolvedFile[];
   timestamp: number;
+}
+
+export interface GitResolvedFile {
+  relativePath: string;
+  lineRanges: string[];
+  addedLines: number;
+  deletedLines: number;
+  remainingHunks: number;
 }
 
 export interface FileAdapter {
@@ -588,9 +597,9 @@ export class ReviewSessionService {
   }
 
   /**
-   * Automatically resolves pending files whose reviewed content is already committed/merged into
-   * Git HEAD. Files with any remaining uncommitted diff stay pending. Returns resolved relative
-   * paths in sorted order and records a notice for the UI.
+   * Automatically advances the baseline to the current Git HEAD blob line-by-line. When only some
+   * hunks were committed, only those committed lines are resolved; the remaining working-tree
+   * hunks stay pending. Returns resolved relative paths in sorted order.
    */
   reconcileWithGit(): Promise<string[]> {
     return this.enqueue(async () => {
@@ -605,34 +614,58 @@ export class ReviewSessionService {
         a.relativePath.localeCompare(b.relativePath, undefined, { sensitivity: 'base' })
       );
       const resolved: string[] = [];
+      const resolvedDetails: GitResolvedFile[] = [];
       for (const state of snapshot) {
         if (this.states.get(state.filePath) !== state) {
           continue;
         }
-        let committed = false;
-        if (state.changeKind === 'deleted') {
-          committed = !existsSync(state.filePath) && !(await isTrackedAtHead(this.rootPath, state.filePath));
-        } else {
-          const live = await this.readTextFile(state.filePath);
-          if (live !== state.currentContent) {
+        const tracked = await isTrackedAtHead(this.rootPath, state.filePath);
+        let newBaseline = '';
+        if (tracked) {
+          const headContent = await readGitHead(state.filePath);
+          if (headContent === null || headContent.length > MAX_TRACKED_FILE_CHARS) {
             continue;
           }
-          const tracked = await isTrackedAtHead(this.rootPath, state.filePath);
-          if (!tracked) {
-            continue;
-          }
-          const dirty = await hasUncommittedDiff(this.rootPath, state.filePath);
-          committed = dirty === false;
+          newBaseline = headContent;
         }
-        if (!committed) {
+        if (newBaseline === state.baselineContent) {
           continue;
         }
-        this.setBaseline(state.filePath, state.changeKind === 'deleted' ? '' : state.currentContent);
-        this.states.delete(state.filePath);
+        const committedHunks = computeHunks(state.baselineContent, newBaseline);
+        const remainingHunks = computeHunks(newBaseline, state.currentContent);
+        this.setBaseline(state.filePath, newBaseline);
+        if (remainingHunks.length === 0) {
+          this.states.delete(state.filePath);
+        } else {
+          const kind: ChangeKind =
+            newBaseline === '' && state.currentContent !== ''
+              ? 'added'
+              : state.currentContent === '' && !existsSync(state.filePath)
+                ? 'deleted'
+                : 'modified';
+          this.states.set(state.filePath, {
+            filePath: state.filePath,
+            relativePath: state.relativePath,
+            changeKind: kind,
+            baselineContent: newBaseline,
+            currentContent: state.currentContent,
+            hunks: remainingHunks,
+            lastUpdatedAt: Date.now(),
+            externalChangeDetected: false
+          });
+        }
         resolved.push(state.relativePath);
+        resolvedDetails.push({
+          relativePath: state.relativePath,
+          lineRanges: lineRangesForHunks(committedHunks),
+          addedLines: committedHunks.reduce((sum, hunk) => sum + hunk.addedLines.length, 0),
+          deletedLines: committedHunks.reduce((sum, hunk) => sum + hunk.deletedLines.length, 0),
+          remainingHunks: remainingHunks.length
+        });
       }
       if (resolved.length > 0) {
-        this.lastGitResolution = { commit: head, files: resolved, timestamp: Date.now() };
+        resolvedDetails.sort((a, b) => a.relativePath.localeCompare(b.relativePath, undefined, { sensitivity: 'base' }));
+        this.lastGitResolution = { commit: head, files: resolved, resolved: resolvedDetails, timestamp: Date.now() };
         this.fireChange();
       }
       return resolved;
@@ -875,6 +908,26 @@ export class ReviewSessionService {
     this.persistNow();
     this.listeners.clear();
   }
+}
+
+function lineRangesForHunks(hunks: DiffHunk[]): string[] {
+  const ranges: string[] = [];
+  for (const hunk of hunks) {
+    let start: number;
+    let end: number;
+    if (hunk.addedLines.length > 0) {
+      start = hunk.currentStartLine + 1;
+      end = hunk.currentEndLine;
+    } else {
+      start = hunk.baseStartLine + 1;
+      end = hunk.baseEndLine;
+    }
+    if (end < start) {
+      end = start;
+    }
+    ranges.push(start === end ? `L${start}` : `L${start}-L${end}`);
+  }
+  return ranges;
 }
 
 export function shortenDeletedPreview(lines: readonly string[], maxLength = 180): string {

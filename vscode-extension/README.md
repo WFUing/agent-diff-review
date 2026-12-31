@@ -15,12 +15,12 @@
   - `Accept` 只推进本地 baseline，不重写工作区文件。
   - `Reject` 只还原该 hunk；打开中的文档通过 `WorkspaceEdit` 写回，可继续保留 VS Code 的撤销记录。
   - 新文件的所有内容被拒绝后删除该文件；被删除的文件可恢复；重命名按删除旧文件 + 新增新文件处理。
-- **侧边栏 `Agent Diff Review`**：标题为“待确认改动 · Review Queue”，文件节点显示“待确认 / 新文件 / 已删除”、增删行与改动数量，展开后以 Agent 星标列出每个改动块并展示原内容/新增摘要；节点行内提供确认/取消，右键菜单也可操作。
+- **侧边栏 `Agent Diff Review`**：标题为“待确认改动 · Review Queue”，直接列出每一行待确认改动，格式为 `文件路径:L行号` 加“修改：旧→新 / 新增 / 删除”摘要；每行提供确认与撤回，成功后该行立即消失，底部节点汇总剩余行数和 `+N -M`。
 - **状态栏**：显示 `Agent Diff: N files (+X -Y)`，点击打开审阅视图。
 - **Git 集成**：`Sync Git Changes` 载入所有未提交改动（包括 staged、unstaged、untracked、删除和重命名），baseline 为 Git HEAD。
 - **Set Checkpoint**：把已知文件和待审文件此刻内容设为新的干净 baseline。
 - **原生并排 diff**：`Open Side-by-Side Diff` 使用 `vscode.diff` 展示 baseline 与当前快照。
-- **Git 自动同步**：插件定时检查 Git HEAD；当待确认文件已经提交/合并进 Git 且工作区无剩余差异时，自动确认并从待确认队列移除，同时仅通过一条短暂信息通知（toast）列出这些文件名，不在侧边栏保留常驻节点。仍有未提交改动的文件不会被移除。
+- **Git 按行自动同步**：插件定时比较 Git HEAD 与当前 baseline；已提交/合并进 HEAD 的行自动确认并从队列移除，未提交的行保留待确认，支持部分提交。仅通过一条短暂信息通知（toast）列出已合并的文件、行号范围与剩余行数，不在侧边栏保留常驻节点。
 - **本地持久化**：baseline 保存在 VS Code 的 `globalStorageUri/workspaces/<workspace-hash>/baselines.json`，不上传源码、无网络代码。
 
 ## 安装
@@ -28,7 +28,7 @@
 在仓库根目录执行 `npm --prefix vscode-extension run package`，或在交付目录使用现成的 `.vsix`：
 
 ```bash
-code --install-extension agent-diff-review-0.4.1.vsix
+code --install-extension agent-diff-review-0.5.0.vsix
 ```
 
 也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后在 VS Code 扩展页确认 **Agent Diff Review** 已启用，重新加载窗口。
@@ -75,9 +75,9 @@ code --install-extension agent-diff-review-0.4.1.vsix
 ```bash
 cd vscode-extension
 npm install
-npm test          # TypeScript 编译 + 17 个核心单测
+npm test          # TypeScript 编译 + 18 个核心单测
 npm run compile   # 生成 dist/extension.js
-npm run package   # 生成 agent-diff-review-0.4.1.vsix
+npm run package   # 生成 agent-diff-review-0.5.0.vsix
 ```
 
 此外，本次交付在真实 VS Code `1.141.0` 扩展宿主中运行过集成测试：扩展激活、命令注册、`FileSystemWatcher` 检测外部写入、CodeLens 提供器返回 Accept/Reject、单 hunk Accept 不改文件、Reject 只写回剩余 hunk，均通过。

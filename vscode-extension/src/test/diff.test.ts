@@ -24,22 +24,31 @@ test('new file is a pure insertion and clearing a file is a pure deletion', () =
   assert.deepEqual(added[0].addedLines, ['class A {}\n']);
 
   const deleted = computeHunks('a\nb\n', '');
-  assert.equal(deleted.length, 1);
+  assert.equal(deleted.length, 2);
   assert.equal(hunkType(deleted[0]), 'delete');
-  assert.equal(deleted[0].deletedLines.length, 2);
+  assert.equal(deleted[0].deletedLines.length, 1);
   assert.equal(deleted[0].addedLines.length, 0);
+  assert.deepEqual(deleted[1].deletedLines, ['b\n']);
 });
 
 test('middle insert, replacement and multiple hunks retain exact ranges', () => {
-  const inserted = computeHunks('a\nb\n', 'a\nx\ny\nb\n')[0];
+  const insertedHunks = computeHunks('a\nb\n', 'a\nx\ny\nb\n');
+  const inserted = insertedHunks[0];
+  assert.equal(insertedHunks.length, 2);
   assert.equal(hunkType(inserted), 'insert');
-  assert.deepEqual([inserted.currentStartLine, inserted.currentEndLine], [1, 3]);
-  assert.deepEqual(inserted.addedLines, ['x\n', 'y\n']);
+  assert.deepEqual([inserted.currentStartLine, inserted.currentEndLine], [1, 2]);
+  assert.deepEqual(inserted.addedLines, ['x\n']);
+  assert.deepEqual(insertedHunks[1].addedLines, ['y\n']);
+  assert.deepEqual([insertedHunks[1].currentStartLine, insertedHunks[1].currentEndLine], [2, 3]);
 
-  const replaced = computeHunks('a\nb\nc\n', 'a\nB\nC\nc\n')[0];
+  const replacedHunks = computeHunks('a\nb\nc\n', 'a\nB\nC\nc\n');
+  const replaced = replacedHunks[0];
+  assert.equal(replacedHunks.length, 2);
   assert.equal(hunkType(replaced), 'replace');
   assert.deepEqual(replaced.deletedLines, ['b\n']);
-  assert.deepEqual(replaced.addedLines, ['B\n', 'C\n']);
+  assert.deepEqual(replaced.addedLines, ['B\n']);
+  assert.equal(hunkType(replacedHunks[1]), 'insert');
+  assert.deepEqual(replacedHunks[1].addedLines, ['C\n']);
 
   const multiple = computeHunks('a\nb\nc\nd\ne\n', 'a\nB\nc\nd\ne\nf\n');
   assert.equal(multiple.length, 2);

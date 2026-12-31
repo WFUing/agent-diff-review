@@ -67,7 +67,10 @@ public class ReviewSessionServiceTest extends BasePlatformTestCase {
         assertEquals("accepting must not rewrite the working file", modified, getFileText(file));
         assertEquals("only the unaccepted hunk remains", 1, state.getHunks().size());
 
-        service.rejectHunk(path, state.getHunks().get(0).getIndex());
+        while (service.getStateForPath(path) != null) {
+            FileReviewState pending = service.getStateForPath(path);
+            service.rejectHunk(path, pending.getHunks().get(0).getIndex());
+        }
         assertNull("all changes resolved", service.getStateForPath(path));
         assertEquals("reject restores only the remaining hunk", "line-1\nCHANGED-2\nline-3\nline-4\nline-5\n", getFileText(file));
     }
@@ -105,7 +108,10 @@ public class ReviewSessionServiceTest extends BasePlatformTestCase {
         assertEquals(2, state.getTotalAddedLines());
         assertEquals(0, state.getTotalDeletedLines());
 
-        service.rejectHunk(path, state.getHunks().get(0).getIndex());
+        while (service.getStateForPath(path) != null) {
+            FileReviewState pending = service.getStateForPath(path);
+            service.rejectHunk(path, pending.getHunks().get(0).getIndex());
+        }
 
         assertNull(service.getStateForPath(path));
         assertFalse("new file must not remain as an empty leftover", Files.exists(Path.of(path)));
@@ -279,6 +285,47 @@ public class ReviewSessionServiceTest extends BasePlatformTestCase {
         assertEquals(updated, AiDiffReviewSettings.getInstance(getProject()).getBaseline(file.getPath()));
         assertNotNull(service.getLastGitResolution());
         assertTrue(service.getLastGitResolution().getFiles().contains("Merged.java"));
+        ReviewSessionService.GitResolvedFile detail = service.getLastGitResolution().getResolved().get(0);
+        assertEquals("L1", detail.getLineRanges().get(0));
+        assertEquals(1, detail.getAddedLines());
+        assertEquals(1, detail.getDeletedLines());
+        assertEquals(0, detail.getRemainingHunks());
+    }
+
+    public void testPartialGitCommitResolvesOnlyCommittedLinesAndKeepsOtherLinePending() throws Exception {
+        String original = "line-1\nline-2\nline-3\nline-4\nline-5\n";
+        String committedHead = "line-1\nCHANGED-2\nline-3\nline-4\nline-5\n";
+        String allWorktreeChanges = "line-1\nCHANGED-2\nline-3\nCHANGED-4\nline-5\n";
+        VirtualFile file = createFile("Partial.java", original);
+        runGit("init");
+        runGit("config", "user.email", "agent-diff-review-test@example.invalid");
+        runGit("config", "user.name", "Agent Diff Review Test");
+        runGit("add", "Partial.java");
+        runGit("commit", "-qm", "initial");
+
+        service.captureBaselineForContent(file.getPath(), original);
+        writeFile(file, committedHead);
+        runGit("add", "Partial.java");
+        runGit("commit", "-qm", "partial agent change");
+        writeFile(file, allWorktreeChanges);
+        service.markFileChanged(file.getPath());
+        service.flushPendingChanges();
+        assertEquals(2, service.getStateForPath(file.getPath()).getHunks().size());
+
+        service.reconcileWithGitNow();
+        FileReviewState remaining = service.getStateForPath(file.getPath());
+        assertNotNull("uncommitted changed line must stay pending", remaining);
+        assertEquals(committedHead, remaining.getBaselineContent());
+        assertEquals(1, remaining.getHunks().size());
+        assertEquals(3, remaining.getHunks().get(0).getCurrentStartLine());
+        assertEquals("CHANGED-4\n", remaining.getHunks().get(0).getAddedLines().get(0));
+
+        ReviewSessionService.GitResolvedFile detail = service.getLastGitResolution().getResolved().get(0);
+        assertEquals("Partial.java", detail.getRelativePath());
+        assertEquals("L2", detail.getLineRanges().get(0));
+        assertEquals(1, detail.getAddedLines());
+        assertEquals(1, detail.getDeletedLines());
+        assertEquals(1, detail.getRemainingHunks());
     }
 
     public void testUnsavedEditorEditsCanBeConfirmedAndReverted() throws Exception {

@@ -105,7 +105,56 @@ public final class LineDiffEngine {
         if (aCursor < a.length || bCursor < b.length) {
             hunks.add(createHunk(hunkIndex, a, b, aCursor, a.length, bCursor, b.length));
         }
-        return hunks;
+        return splitIntoLineHunks(hunks);
+    }
+
+    /**
+     * Splits each contiguous change block into single-line review units so Confirm/Cancel can be
+     * performed on every changed line. Modified lines are paired one-to-one; surplus old or new
+     * lines become individual deletions or insertions.
+     */
+    private static List<DiffHunk> splitIntoLineHunks(List<DiffHunk> blocks) {
+        List<DiffHunk> lineHunks = new ArrayList<>();
+        int index = 0;
+        for (DiffHunk block : blocks) {
+            List<String> deleted = block.getDeletedLines();
+            List<String> added = block.getAddedLines();
+            int paired = Math.min(deleted.size(), added.size());
+            for (int i = 0; i < paired; i++) {
+                lineHunks.add(new DiffHunk(
+                        index++,
+                        block.getBaseStartLine() + i,
+                        block.getBaseStartLine() + i + 1,
+                        block.getCurrentStartLine() + i,
+                        block.getCurrentStartLine() + i + 1,
+                        Collections.singletonList(deleted.get(i)),
+                        Collections.singletonList(added.get(i))
+                ));
+            }
+            for (int i = paired; i < deleted.size(); i++) {
+                lineHunks.add(new DiffHunk(
+                        index++,
+                        block.getBaseStartLine() + i,
+                        block.getBaseStartLine() + i + 1,
+                        block.getCurrentStartLine() + paired,
+                        block.getCurrentStartLine() + paired,
+                        Collections.singletonList(deleted.get(i)),
+                        Collections.emptyList()
+                ));
+            }
+            for (int i = paired; i < added.size(); i++) {
+                lineHunks.add(new DiffHunk(
+                        index++,
+                        block.getBaseStartLine() + paired,
+                        block.getBaseStartLine() + paired,
+                        block.getCurrentStartLine() + i,
+                        block.getCurrentStartLine() + i + 1,
+                        Collections.emptyList(),
+                        Collections.singletonList(added.get(i))
+                ));
+            }
+        }
+        return lineHunks;
     }
 
     private static DiffHunk createHunk(int index, String[] a, String[] b, int aStart, int aEnd, int bStart, int bEnd) {

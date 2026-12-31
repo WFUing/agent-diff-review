@@ -12,7 +12,7 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.util.ui.JBUI;
 import io.github.wfuing.aidiffreview.editor.EditorDiffDecorationManager;
-import io.github.wfuing.aidiffreview.model.ChangeKind;
+import io.github.wfuing.aidiffreview.model.DiffHunk;
 import io.github.wfuing.aidiffreview.model.FileReviewState;
 import io.github.wfuing.aidiffreview.service.ReviewSessionService;
 import org.jetbrains.annotations.NotNull;
@@ -66,6 +66,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     @SuppressWarnings("FieldCanBeLocal")
     private final ReviewSessionService service;
     private final JBLabel statsLabel = new JBLabel();
+    private final JBLabel summaryLabel = new JBLabel();
     private final JPanel cardsPanel = new JPanel();
     private final RoundButton confirmAllButton;
     private final RoundButton cancelAllButton;
@@ -107,6 +108,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
 
         add(buildHeader(zh), BorderLayout.NORTH);
         add(buildScrollableCards(), BorderLayout.CENTER);
+        add(buildSummaryFooter(), BorderLayout.SOUTH);
 
         wireTopActions();
         if (service != null) {
@@ -183,6 +185,18 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         return scroll;
     }
 
+    private JComponent buildSummaryFooter() {
+        summaryLabel.setFont(summaryLabel.getFont().deriveFont(Font.BOLD, 12f));
+        summaryLabel.setForeground(MUTED);
+        summaryLabel.setBorder(JBUI.Borders.empty(8, 16));
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setOpaque(true);
+        footer.setBackground(SURFACE_ALT);
+        footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, BORDER));
+        footer.add(summaryLabel, BorderLayout.WEST);
+        return footer;
+    }
+
     private void wireTopActions() {
         confirmAllButton.addActionListener(e -> {
             if (service != null) {
@@ -244,13 +258,17 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
             boolean zh = isChinese();
             if (hasChanges) {
                 statsLabel.setText("<html><b>" + states.size() + "</b> "
-                        + (zh ? "个文件" : "file(s)") + " · <b>" + totalHunks + "</b> "
-                        + (zh ? "处改动" : "hunk(s)")
-                        + " &nbsp; <span style='color:#2DA44E'>+" + totalAdded + "</span>"
-                        + " <span style='color:#E5534B'>-" + totalDeleted + "</span></html>");
+                        + (zh ? "个文件 · <b>" + totalHunks + "</b> 行待确认" : "file(s) · <b>" + totalHunks + "</b> line(s) pending")
+                        + "</html>");
+                summaryLabel.setText("<html>" + (zh ? "合计：" : "Total: ")
+                        + "<span style='color:#2DA44E'>+" + totalAdded + "</span> "
+                        + "<span style='color:#E5534B'>-" + totalDeleted + "</span>"
+                        + (zh ? "（共 " + totalHunks + " 行变动）" : " (" + totalHunks + " changed line(s))")
+                        + "</html>");
             } else {
                 statsLabel.setText("<html><span style='color:#8B949E'>"
                         + (zh ? "全部已处理" : "all clear") + "</span></html>");
+                summaryLabel.setText("");
             }
 
             cardsPanel.removeAll();
@@ -260,8 +278,10 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 cardsPanel.add(Box.createVerticalGlue());
             } else if (service != null) {
                 for (FileReviewState state : states) {
-                    cardsPanel.add(buildFileCard(state, zh));
-                    cardsPanel.add(Box.createVerticalStrut(10));
+                    for (DiffHunk hunk : state.getHunks()) {
+                        cardsPanel.add(buildLineRow(state, hunk, zh));
+                        cardsPanel.add(Box.createVerticalStrut(6));
+                    }
                 }
             }
             cardsPanel.revalidate();
@@ -332,86 +352,86 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         return card;
     }
 
-    private JComponent buildFileCard(FileReviewState state, boolean zh) {
-        RoundedPanel card = new RoundedPanel(CARD_BG, BORDER, 14);
-        card.setLayout(new BorderLayout(0, 9));
-        card.setBorder(JBUI.Borders.empty(12, 12, 11, 12));
-        card.setAlignmentX(LEFT_ALIGNMENT);
+    private JComponent buildLineRow(FileReviewState state, DiffHunk hunk, boolean zh) {
+        RoundedPanel row = new RoundedPanel(CARD_BG, BORDER, 11);
+        row.setLayout(new BorderLayout(8, 0));
+        row.setBorder(JBUI.Borders.empty(8, 10));
+        row.setAlignmentX(LEFT_ALIGNMENT);
 
-        card.add(buildFileHeader(state, zh), BorderLayout.NORTH);
-        card.add(buildFileFooter(state, zh), BorderLayout.SOUTH);
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
-        return card;
-    }
+        int line = !hunk.getAddedLines().isEmpty()
+                ? hunk.getCurrentStartLine() + 1
+                : hunk.getBaseStartLine() + 1;
+        String detail = lineDetail(hunk, zh);
+        JBLabel summary = new JBLabel("<html><b>" + escapeHtml(state.getRelativePath()) + " : L" + line + "</b>"
+                + " &nbsp;<span style='color:#8B949E'>" + escapeHtml(detail) + "</span></html>");
+        summary.setFont(summary.getFont().deriveFont(12f));
+        summary.setToolTipText(state.getFilePath() + ":" + line);
+        row.add(summary, BorderLayout.CENTER);
 
-    private JComponent buildFileHeader(FileReviewState state, boolean zh) {
-        JPanel header = new JPanel(new BorderLayout(8, 0));
-        header.setOpaque(false);
-
-        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        left.setOpaque(false);
-        JBLabel badge = new JBLabel(changeBadge(state.getChangeKind(), zh));
-        badge.setFont(badge.getFont().deriveFont(Font.BOLD, 11f));
-        badge.setForeground(state.getChangeKind() == ChangeKind.ADDED ? GREEN
-                : state.getChangeKind() == ChangeKind.DELETED ? RED : new JBColor(new Color(0x0969DA), new Color(0x58A6FF)));
-        badge.setBorder(JBUI.Borders.empty(1, 5));
-        badge.setOpaque(true);
-        badge.setBackground(state.getChangeKind() == ChangeKind.ADDED
-                ? new JBColor(new Color(0xDAFBE1), new Color(0x1B4721))
-                : state.getChangeKind() == ChangeKind.DELETED
-                ? RED_SOFT
-                : new JBColor(new Color(0xDDF4FF), new Color(0x1F3A5F)));
-
-        JBLabel path = new JBLabel(state.getRelativePath());
-        path.setFont(path.getFont().deriveFont(Font.BOLD, 13f));
-        path.setToolTipText(state.getFilePath());
-        left.add(badge);
-        left.add(path);
-
-        JBLabel stats = new JBLabel("<html><span style='color:#2DA44E'>+" + state.getTotalAddedLines()
-                + "</span> &nbsp;<span style='color:#E5534B'>-" + state.getTotalDeletedLines() + "</span>"
-                + " &nbsp;<span style='color:#8B949E'>"
-                + (zh ? state.getHunks().size() + " 处" : state.getHunks().size() + " hunk(s)")
-                + "</span></html>");
-        stats.setFont(stats.getFont().deriveFont(Font.BOLD, 12f));
-        header.add(left, BorderLayout.CENTER);
-        header.add(stats, BorderLayout.EAST);
-        return header;
-    }
-
-    private JComponent buildFileFooter(FileReviewState state, boolean zh) {
-        JPanel footer = new JPanel(new BorderLayout(6, 0));
-        footer.setOpaque(false);
-
-        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-        left.setOpaque(false);
-        RoundButton open = new RoundButton(zh ? "打开文件" : "Open", NEUTRAL_BTN, BORDER, null, false, 4, 9);
-        open.addActionListener(e -> openFile(state));
-        RoundButton diff = new RoundButton(zh ? "并排对比" : "Diff", NEUTRAL_BTN, BORDER, null, false, 4, 9);
-        diff.addActionListener(e -> DiffViewerUtil.openSideBySideDiff(project, state));
-        left.add(open);
-        left.add(diff);
-
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
-        right.setOpaque(false);
-        RoundButton confirmFile = new RoundButton(zh ? "确认此文件" : "Save File", NEUTRAL_BTN, GREEN, GREEN, false, 4, 9);
-        confirmFile.addActionListener(e -> {
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
+        buttons.setOpaque(false);
+        RoundButton confirm = new RoundButton(
+                zh ? "确认" : "Confirm",
+                GREEN_FILL, GREEN_FILL, Color.WHITE, true, 3, 11
+        );
+        confirm.setToolTipText(zh ? "确认保存这一行" : "Confirm and save this line");
+        confirm.addActionListener(e -> {
             if (service != null) {
-                service.acceptFile(state.getFilePath());
+                service.acceptHunk(state.getFilePath(), hunk.getIndex());
             }
         });
-        RoundButton cancelFile = new RoundButton(zh ? "取消此文件" : "Cancel File", RED_SOFT, RED, RED, false, 4, 9);
-        cancelFile.addActionListener(e -> {
+        RoundButton revert = new RoundButton(
+                zh ? "撤回" : "Revert",
+                RED_SOFT, RED, RED, false, 3, 11
+        );
+        revert.setToolTipText(zh ? "撤回这一行的修改" : "Revert this line change");
+        revert.addActionListener(e -> {
             if (service != null) {
-                service.rejectFile(state.getFilePath());
+                service.rejectHunk(state.getFilePath(), hunk.getIndex());
             }
         });
-        right.add(confirmFile);
-        right.add(cancelFile);
+        buttons.add(confirm);
+        buttons.add(revert);
+        row.add(buttons, BorderLayout.EAST);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
+        return row;
+    }
 
-        footer.add(left, BorderLayout.WEST);
-        footer.add(right, BorderLayout.EAST);
-        return footer;
+    private static String lineDetail(DiffHunk hunk, boolean zh) {
+        String oldLine = hunk.getDeletedLines().isEmpty() ? "" : stripLineEnding(hunk.getDeletedLines().get(0));
+        String newLine = hunk.getAddedLines().isEmpty() ? "" : stripLineEnding(hunk.getAddedLines().get(0));
+        String text;
+        if (!oldLine.isEmpty() && !newLine.isEmpty()) {
+            text = (zh ? "修改：" : "changed: ") + oldLine + " → " + newLine;
+        } else if (!newLine.isEmpty()) {
+            text = (zh ? "新增：" : "added: ") + newLine;
+        } else {
+            text = (zh ? "删除：" : "removed: ") + oldLine;
+        }
+        if (text.length() > 110) {
+            text = text.substring(0, 109) + "…";
+        }
+        return text;
+    }
+
+    private static String stripLineEnding(String line) {
+        int end = line.length();
+        if (end > 0 && line.charAt(end - 1) == '\n') {
+            end--;
+            if (end > 0 && line.charAt(end - 1) == '\r') {
+                end--;
+            }
+        } else if (end > 0 && line.charAt(end - 1) == '\r') {
+            end--;
+        }
+        return line.substring(0, end);
+    }
+
+    private static String escapeHtml(String text) {
+        return text.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
     }
 
     private void openFile(FileReviewState state) {
@@ -423,16 +443,6 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         int line = state.getHunks().isEmpty() ? 0 : Math.max(0, state.getHunks().get(0).getCurrentStartLine());
         OpenFileDescriptor descriptor = new OpenFileDescriptor(project, file, line, 0);
         FileEditorManager.getInstance(project).openTextEditor(descriptor, true);
-    }
-
-    private static String changeBadge(ChangeKind kind, boolean zh) {
-        if (kind == ChangeKind.ADDED) {
-            return zh ? "新文件" : "NEW";
-        }
-        if (kind == ChangeKind.DELETED) {
-            return zh ? "已删除" : "DELETED";
-        }
-        return zh ? "已修改" : "MODIFIED";
     }
 
     private static boolean isChinese() {

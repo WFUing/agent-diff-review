@@ -266,9 +266,55 @@ test('committed or merged agent changes auto-resolve and report their file names
     assert.deepEqual(resolved, ['Added.java', 'Deleted.java', 'Modified.java']);
     assert.equal(service.hasPendingChanges(), false);
     assert.deepEqual(service.getLastGitResolution()?.files, resolved);
+    const details = service.getLastGitResolution()?.resolved ?? [];
+    assert.deepEqual(details.map((item) => item.relativePath), resolved);
+    assert.deepEqual(details.find((item) => item.relativePath === 'Modified.java')?.lineRanges, ['L1']);
+    assert.equal(details.find((item) => item.relativePath === 'Modified.java')?.remainingHunks, 0);
     assert.equal(service.getBaseline(modifiedPath), 'class Modified { int value = 2; }\n');
     assert.equal(service.getBaseline(deletedPath), '');
     assert.equal(service.getBaseline(addedPath), 'class Added {}\n');
+    service.dispose();
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('partial commit resolves only merged lines and keeps uncommitted lines pending', async () => {
+  const { base, root, storage } = tempProject();
+  try {
+    const original = 'line-1\nline-2\nline-3\nline-4\nline-5\n';
+    const firstChangeCommitted = 'line-1\nCHANGED-2\nline-3\nline-4\nline-5\n';
+    const allChanges = 'line-1\nCHANGED-2\nline-3\nCHANGED-4\nline-5\n';
+    const filePath = path.join(root, 'Partial.java');
+    initGit(root, { 'Partial.java': original });
+    const service = new ReviewSessionService({ rootPath: root, storageDir: storage, debounceMs: 5 });
+    service.captureBaselineForContent(filePath, original);
+
+    // First changed line is committed; second changed line is still only in the working tree.
+    writeFileSync(filePath, firstChangeCommitted);
+    git(root, 'add', 'Partial.java');
+    git(root, 'commit', '-qm', 'partial agent change');
+    writeFileSync(filePath, allChanges);
+    service.markFileChanged(filePath);
+    await service.flushPendingChanges();
+    assert.equal(service.getStateForPath(filePath)?.hunks.length, 2);
+
+    const resolved = await service.reconcileWithGit();
+    assert.deepEqual(resolved, ['Partial.java']);
+    const notice = service.getLastGitResolution();
+    assert.ok(notice);
+    assert.deepEqual(notice.resolved[0].lineRanges, ['L2']);
+    assert.equal(notice.resolved[0].addedLines, 1);
+    assert.equal(notice.resolved[0].deletedLines, 1);
+    assert.equal(notice.resolved[0].remainingHunks, 1);
+
+    const remaining = service.getStateForPath(filePath);
+    assert.ok(remaining);
+    assert.equal(remaining.baselineContent, firstChangeCommitted);
+    assert.equal(remaining.hunks.length, 1);
+    assert.equal(remaining.hunks[0].currentStartLine, 3);
+    assert.deepEqual(remaining.hunks[0].deletedLines, ['line-4\n']);
+    assert.deepEqual(remaining.hunks[0].addedLines, ['CHANGED-4\n']);
     service.dispose();
   } finally {
     rmSync(base, { recursive: true, force: true });

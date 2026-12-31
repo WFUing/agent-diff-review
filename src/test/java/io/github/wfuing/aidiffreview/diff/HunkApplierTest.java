@@ -76,10 +76,17 @@ public class HunkApplierTest {
     public void newFileAcceptAndRejectRoundTrip() {
         String current = "package demo;\n\nclass Demo {\n}\n";
         List<DiffHunk> hunks = LineDiffEngine.computeHunks("", current);
-        assertEquals(1, hunks.size());
-
-        assertEquals(current, HunkApplier.acceptHunk("", hunks.get(0)));
-        assertEquals("", HunkApplier.rejectHunk(current, hunks.get(0)));
+        assertEquals(4, hunks.size());
+        String accepted = "";
+        while (!LineDiffEngine.computeHunks(accepted, current).isEmpty()) {
+            accepted = HunkApplier.acceptHunk(accepted, LineDiffEngine.computeHunks(accepted, current).get(0));
+        }
+        assertEquals(current, accepted);
+        String rejected = current;
+        while (!LineDiffEngine.computeHunks("", rejected).isEmpty()) {
+            rejected = HunkApplier.rejectHunk(rejected, LineDiffEngine.computeHunks("", rejected).get(0));
+        }
+        assertEquals("", rejected);
     }
 
     @Test
