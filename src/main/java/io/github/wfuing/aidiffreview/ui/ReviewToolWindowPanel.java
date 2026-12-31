@@ -39,6 +39,9 @@ import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -60,6 +63,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private static final JBColor RED = new JBColor(new Color(0xCF222E), new Color(0xF85149));
     private static final JBColor RED_SOFT = new JBColor(new Color(0xFFEBE9), new Color(0x4A2727));
     private static final JBColor NEUTRAL_BTN = new JBColor(new Color(0xF6F8FA), new Color(0x323438));
+    private static final int WIDE_LAYOUT_MIN_WIDTH = 540;
 
     private final Project project;
 
@@ -68,6 +72,8 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private final JBLabel statsLabel = new JBLabel();
     private final JBLabel summaryLabel = new JBLabel();
     private final JPanel cardsPanel = new JPanel();
+    private final List<LineRowData> lineRows = new ArrayList<>();
+    private boolean wideLayout;
     private final RoundButton confirmAllButton;
     private final RoundButton cancelAllButton;
     private final RoundButton checkpointButton;
@@ -109,6 +115,12 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         add(buildHeader(zh), BorderLayout.NORTH);
         add(buildScrollableCards(), BorderLayout.CENTER);
         add(buildSummaryFooter(), BorderLayout.SOUTH);
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                applyResponsiveLayout(getWidth());
+            }
+        });
 
         wireTopActions();
         if (service != null) {
@@ -272,6 +284,9 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
             }
 
             cardsPanel.removeAll();
+            lineRows.clear();
+            boolean wide = getWidth() >= WIDE_LAYOUT_MIN_WIDTH;
+            wideLayout = wide;
             if (!hasChanges) {
                 cardsPanel.add(Box.createVerticalStrut(26));
                 cardsPanel.add(buildEmptyState(zh));
@@ -279,7 +294,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
             } else if (service != null) {
                 for (FileReviewState state : states) {
                     for (DiffHunk hunk : state.getHunks()) {
-                        cardsPanel.add(buildLineRow(state, hunk, zh));
+                        cardsPanel.add(buildLineRow(state, hunk, zh, wide));
                         cardsPanel.add(Box.createVerticalStrut(6));
                     }
                 }
@@ -352,7 +367,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         return card;
     }
 
-    private JComponent buildLineRow(FileReviewState state, DiffHunk hunk, boolean zh) {
+    private JComponent buildLineRow(FileReviewState state, DiffHunk hunk, boolean zh, boolean wide) {
         RoundedPanel row = new RoundedPanel(CARD_BG, BORDER, 11);
         row.setLayout(new BorderLayout(8, 0));
         row.setBorder(JBUI.Borders.empty(8, 10));
@@ -362,10 +377,13 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 ? hunk.getCurrentStartLine() + 1
                 : hunk.getBaseStartLine() + 1;
         String detail = lineDetail(hunk, zh);
-        JBLabel summary = new JBLabel("<html><b>" + escapeHtml(state.getRelativePath()) + " : L" + line + "</b>"
-                + " &nbsp;<span style='color:#8B949E'>" + escapeHtml(detail) + "</span></html>");
+        String compactHtml = "<html><b>" + escapeHtml(state.getRelativePath()) + "</b></html>";
+        String fullHtml = "<html><b>" + escapeHtml(state.getRelativePath()) + " : L" + line + "</b>"
+                + " &nbsp;<span style='color:#8B949E'>" + escapeHtml(detail) + "</span></html>";
+        JBLabel summary = new JBLabel(wide ? fullHtml : compactHtml);
         summary.setFont(summary.getFont().deriveFont(12f));
-        summary.setToolTipText(state.getFilePath() + ":" + line);
+        summary.setToolTipText(state.getFilePath() + ":" + line + "  " + detail);
+        lineRows.add(new LineRowData(summary, compactHtml, fullHtml));
         row.add(summary, BorderLayout.CENTER);
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
@@ -395,6 +413,31 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         row.add(buttons, BorderLayout.EAST);
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
         return row;
+    }
+
+    void applyResponsiveLayout(int width) {
+        boolean wide = width >= WIDE_LAYOUT_MIN_WIDTH;
+        if (wide == wideLayout) {
+            return;
+        }
+        wideLayout = wide;
+        for (LineRowData row : lineRows) {
+            row.label.setText(wide ? row.fullHtml : row.compactHtml);
+        }
+        cardsPanel.revalidate();
+        cardsPanel.repaint();
+    }
+
+    private static final class LineRowData {
+        final JBLabel label;
+        final String compactHtml;
+        final String fullHtml;
+
+        private LineRowData(JBLabel label, String compactHtml, String fullHtml) {
+            this.label = label;
+            this.compactHtml = compactHtml;
+            this.fullHtml = fullHtml;
+        }
     }
 
     private static String lineDetail(DiffHunk hunk, boolean zh) {

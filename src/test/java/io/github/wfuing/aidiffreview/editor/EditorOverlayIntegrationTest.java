@@ -81,6 +81,15 @@ public class EditorOverlayIntegrationTest extends BasePlatformTestCase {
             assertTrue(inlay.isValid());
             assertTrue("editor must use our renderer", inlay.getRenderer() instanceof HunkInlayRenderer);
         }
+        List<Inlay<?>> inlineActionInlays = new ArrayList<>(
+                editor.getInlayModel().getAfterLineEndElementsInRange(0, editor.getDocument().getTextLength())
+        );
+        assertEquals("each changed line gets its own inline Confirm/Revert action", 2, inlineActionInlays.size());
+        for (Inlay<?> inlay : inlineActionInlays) {
+            assertTrue(inlay.isValid());
+            assertTrue("inline actions must be rendered directly after the changed line",
+                    inlay.getRenderer() instanceof LineInlineActionRenderer);
+        }
 
         List<RangeHighlighter> addedLineHighlighters = new ArrayList<>();
         List<RangeHighlighter> deletedLineStripes = new ArrayList<>();
@@ -100,54 +109,81 @@ public class EditorOverlayIntegrationTest extends BasePlatformTestCase {
             assertTrue(highlighter.getStartOffset() < highlighter.getEndOffset());
         }
 
-        // Paint the first hunk into a real image. This executes the same drawing code the IDE
-        // uses for Accept/Reject buttons and the deleted-lines block.
+        // Paint the visual deleted-line block and the real after-line-end inline action pills.
         Inlay<?> firstInlay = blockInlays.get(0);
         HunkInlayRenderer firstRenderer = (HunkInlayRenderer) firstInlay.getRenderer();
         int height = firstRenderer.calcHeightInPixels(firstInlay);
-        assertTrue("inlay must reserve space for the action bar and deleted line", height > 48);
-        BufferedImage image = new BufferedImage(900, Math.max(120, height), BufferedImage.TYPE_INT_ARGB);
-        Graphics2D graphics = image.createGraphics();
+        assertTrue("visual inlay must reserve space for the summary and deleted line", height > 32);
+        BufferedImage blockImage = new BufferedImage(900, Math.max(120, height), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D blockGraphics = blockImage.createGraphics();
         try {
-            firstRenderer.paint(firstInlay, graphics, new java.awt.geom.Rectangle2D.Double(0, 0, 900, image.getHeight()), new TextAttributes());
+            firstRenderer.paint(firstInlay, blockGraphics, new java.awt.geom.Rectangle2D.Double(0, 0, 900, blockImage.getHeight()), new TextAttributes());
         } finally {
-            graphics.dispose();
+            blockGraphics.dispose();
         }
         int paintedPixels = 0;
         Set<Integer> colors = new HashSet<>();
-        for (int y = 0; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) {
-                int argb = image.getRGB(x, y);
+        for (int y = 0; y < blockImage.getHeight(); y++) {
+            for (int x = 0; x < blockImage.getWidth(); x++) {
+                int argb = blockImage.getRGB(x, y);
                 if ((argb >>> 24) != 0) {
                     paintedPixels++;
                     colors.add(argb);
                 }
             }
         }
-        assertTrue("action bar and deleted lines must actually be painted", paintedPixels > 5_000);
-        assertTrue("painted UI should contain text, background and button colors", colors.size() > 4);
+        assertTrue("deleted line block must actually be painted", paintedPixels > 2_000);
+        assertTrue("painted diff should contain text and background colors", colors.size() > 3);
+
+        Inlay<?> firstActionInlay = inlineActionInlays.get(0);
+        LineInlineActionRenderer firstActionRenderer = (LineInlineActionRenderer) firstActionInlay.getRenderer();
+        int actionWidth = Math.max(120, firstActionRenderer.calcWidthInPixels(firstActionInlay) + 8);
+        int actionHeight = Math.max(24, firstActionRenderer.calcHeightInPixels(firstActionInlay) + 4);
+        BufferedImage actionImage = new BufferedImage(actionWidth, actionHeight, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D actionGraphics = actionImage.createGraphics();
+        try {
+            firstActionRenderer.paint(firstActionInlay, actionGraphics,
+                    new java.awt.geom.Rectangle2D.Double(0, 0, actionWidth, actionHeight), new TextAttributes());
+        } finally {
+            actionGraphics.dispose();
+        }
+        int actionPainted = 0;
+        Set<Integer> actionColors = new HashSet<>();
+        for (int y = 0; y < actionImage.getHeight(); y++) {
+            for (int x = 0; x < actionImage.getWidth(); x++) {
+                int argb = actionImage.getRGB(x, y);
+                if ((argb >>> 24) != 0) {
+                    actionPainted++;
+                    actionColors.add(argb);
+                }
+            }
+        }
+        assertTrue("inline Confirm/Revert pills must actually be painted", actionPainted > 300);
+        assertTrue("inline actions should contain button and text colors", actionColors.size() > 4);
 
         // Clicking Accept on the first hunk must remove only that hunk's overlay and leave the
         // working document untouched.
         DiffHunk firstHunk = firstRenderer.getHunk();
-        firstRenderer.triggerAccept();
+        firstActionRenderer.triggerConfirm();
         assertNull("first hunk renderer should be disposed after accepting", service.findHunkAtLine(path, firstHunk.getCurrentStartLine()));
         state = service.getStateForPath(path);
         assertNotNull(state);
         assertEquals("only the second hunk remains pending", 1, state.getHunks().size());
         assertEquals(modified, readText(file));
 
-        List<Inlay<?>> remaining = new ArrayList<>(
-                editor.getInlayModel().getBlockElementsInRange(0, editor.getDocument().getTextLength())
+        List<Inlay<?>> remainingActions = new ArrayList<>(
+                editor.getInlayModel().getAfterLineEndElementsInRange(0, editor.getDocument().getTextLength())
         );
-        assertEquals("overlay refresh is driven by the service", 1, remaining.size());
-        HunkInlayRenderer secondRenderer = (HunkInlayRenderer) remaining.get(0).getRenderer();
+        assertEquals("overlay refresh is driven by the service", 1, remainingActions.size());
+        LineInlineActionRenderer secondActionRenderer = (LineInlineActionRenderer) remainingActions.get(0).getRenderer();
 
         // Clicking Reject on the remaining hunk writes the baseline back through the editor
         // document, and the overlay disappears.
-        secondRenderer.triggerReject();
+        secondActionRenderer.triggerRevert();
         assertNull("no pending state after both hunks are resolved", service.getStateForPath(path));
         assertTrue("overlay is cleared after reject", editor.getInlayModel().getBlockElementsInRange(
+                0, editor.getDocument().getTextLength()).isEmpty());
+        assertTrue("inline actions are cleared after reject", editor.getInlayModel().getAfterLineEndElementsInRange(
                 0, editor.getDocument().getTextLength()).isEmpty());
         assertEquals("only the rejected hunk is reverted in the real file",
                 "line-1\nCHANGED-2\nline-3\nline-4\nline-5\n", readText(file));

@@ -38,7 +38,8 @@ import java.util.Map;
 /**
  * Renders inline Agent diff overlays inside text editors:
  *  - green range highlight for added/modified lines
- *  - block inlays showing deleted lines and per-hunk Accept/Reject buttons
+ *  - block inlays showing deleted lines and a change summary
+ *  - inline Confirm / Revert pills directly after each changed line
  *  - error stripes in the editor scrollbar
  */
 public class EditorDiffDecorationManager implements Disposable {
@@ -62,16 +63,16 @@ public class EditorDiffDecorationManager implements Disposable {
             }
             Point point = mouseEvent.getPoint();
             Inlay<?> inlay = editor.getInlayModel().getElementAt(point);
-            if (inlay == null || !(inlay.getRenderer() instanceof HunkInlayRenderer)) {
+            if (inlay == null || !(inlay.getRenderer() instanceof LineInlineActionRenderer)) {
                 return;
             }
-            HunkInlayRenderer renderer = (HunkInlayRenderer) inlay.getRenderer();
-            if (renderer.isOverAccept(inlay, point)) {
+            LineInlineActionRenderer renderer = (LineInlineActionRenderer) inlay.getRenderer();
+            if (renderer.isOverConfirm(inlay, point)) {
                 event.consume();
-                renderer.triggerAccept();
-            } else if (renderer.isOverReject(inlay, point)) {
+                renderer.triggerConfirm();
+            } else if (renderer.isOverRevert(inlay, point)) {
                 event.consume();
-                renderer.triggerReject();
+                renderer.triggerRevert();
             }
         }
 
@@ -94,23 +95,20 @@ public class EditorDiffDecorationManager implements Disposable {
             }
             Point point = mouseEvent.getPoint();
             Inlay<?> inlay = editor.getInlayModel().getElementAt(point);
-            if (inlay != null && inlay.getRenderer() instanceof HunkInlayRenderer) {
-                HunkInlayRenderer renderer = (HunkInlayRenderer) inlay.getRenderer();
+            if (inlay != null && inlay.getRenderer() instanceof LineInlineActionRenderer) {
+                LineInlineActionRenderer renderer = (LineInlineActionRenderer) inlay.getRenderer();
                 if (renderer.updateHover(inlay, point)) {
                     inlay.repaint();
                 }
             }
-            // Reset hover state for other hunk inlays in this editor
+            // Reset hover state for other inline action inlays in this editor.
             EditorOverlay overlay = overlays.get(editor);
             if (overlay != null) {
-                for (Inlay<HunkInlayRenderer> other : overlay.inlays) {
-                    if (other != inlay && other.isValid()
-                            && (other.getRenderer().isOverAccept(other, point) || other.getRenderer().isOverReject(other, point))) {
-                        // skip
-                    } else if (other != inlay && other.isValid()) {
-                        HunkInlayRenderer r = other.getRenderer();
-                        boolean wasHover = r.isHovered();
-                        r.clearHover();
+                for (Inlay<LineInlineActionRenderer> other : overlay.actionInlays) {
+                    if (other != inlay && other.isValid()) {
+                        LineInlineActionRenderer otherRenderer = other.getRenderer();
+                        boolean wasHover = otherRenderer.isHovered();
+                        otherRenderer.clearHover();
                         if (wasHover) {
                             other.repaint();
                         }
@@ -262,15 +260,26 @@ public class EditorDiffDecorationManager implements Disposable {
             int anchorLine = hunk.getAnchorLine(lineCount);
             int anchorOffset = safeLineStartOffset(doc, anchorLine);
 
-            // 1. Block inlay: action bar + deleted lines
+            // 1. Block inlay: change summary + deleted lines (visual only)
             InlayProperties props = new InlayProperties()
                     .relatesToPrecedingText(true)
                     .showAbove(true)
                     .priority(0);
-            HunkInlayRenderer renderer = new HunkInlayRenderer(service, file.getPath(), hunk, state.getHunks().size());
+            HunkInlayRenderer renderer = new HunkInlayRenderer(hunk, state.getHunks().size());
             Inlay<HunkInlayRenderer> inlay = editor.getInlayModel().addBlockElement(anchorOffset, props, renderer);
             if (inlay != null) {
                 overlay.inlays.add(inlay);
+            }
+
+            // 1b. Real inline buttons at the end of this changed line.
+            LineInlineActionRenderer actionRenderer = new LineInlineActionRenderer(service, file.getPath(), hunk.getIndex());
+            Inlay<LineInlineActionRenderer> actionInlay = editor.getInlayModel().addAfterLineEndElement(
+                    anchorOffset,
+                    true,
+                    actionRenderer
+            );
+            if (actionInlay != null) {
+                overlay.actionInlays.add(actionInlay);
             }
 
             // 2. Green highlight for added/modified lines
@@ -329,9 +338,9 @@ public class EditorDiffDecorationManager implements Disposable {
         if (overlay == null) {
             return;
         }
-        for (Inlay<HunkInlayRenderer> inlay : overlay.inlays) {
+        for (Inlay<LineInlineActionRenderer> inlay : overlay.actionInlays) {
             if (inlay.isValid()) {
-                HunkInlayRenderer renderer = inlay.getRenderer();
+                LineInlineActionRenderer renderer = inlay.getRenderer();
                 boolean was = renderer.isHovered();
                 renderer.clearHover();
                 if (was) {
@@ -358,6 +367,7 @@ public class EditorDiffDecorationManager implements Disposable {
 
     private static final class EditorOverlay {
         final List<Inlay<HunkInlayRenderer>> inlays = new ArrayList<>();
+        final List<Inlay<LineInlineActionRenderer>> actionInlays = new ArrayList<>();
         final List<RangeHighlighter> highlighters = new ArrayList<>();
 
         void clear(Editor editor) {
@@ -370,6 +380,15 @@ public class EditorDiffDecorationManager implements Disposable {
                 }
             }
             inlays.clear();
+            for (Inlay<LineInlineActionRenderer> inlay : actionInlays) {
+                try {
+                    if (inlay.isValid()) {
+                        inlay.dispose();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            actionInlays.clear();
             if (editor != null && !editor.isDisposed()) {
                 for (RangeHighlighter highlighter : highlighters) {
                     try {

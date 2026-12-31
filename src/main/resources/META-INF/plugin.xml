@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>io.github.wfuing.ai-diff-review</id>
     <name>Agent Diff Review</name>
-    <version>0.5.0</version>
+    <version>0.5.1</version>
     <vendor url="https://github.com/wfuing">wfuing</vendor>
 
     <description><![CDATA[
