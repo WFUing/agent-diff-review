@@ -1,4 +1,5 @@
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 
 plugins {
     id("java")
@@ -45,12 +46,16 @@ intellijPlatform {
     }
     pluginVerification {
         ides {
-            val localDir = file(
-                providers.gradleProperty("localIdeaPath").orNull
-                    ?: "/Applications/IntelliJ IDEA CE.app/Contents"
-            )
+            val localIdeaPath = providers.gradleProperty("localIdeaPath").orNull
+                ?: "/Applications/IntelliJ IDEA CE.app/Contents"
+            val localDir = file(localIdeaPath)
             if (localDir.exists()) {
                 local(localDir)
+            } else {
+                create(
+                    IntelliJPlatformType.IntellijIdeaCommunity,
+                    providers.gradleProperty("platformVersion").get()
+                )
             }
         }
     }

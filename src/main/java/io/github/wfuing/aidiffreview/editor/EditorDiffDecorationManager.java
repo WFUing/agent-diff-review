@@ -6,7 +6,6 @@ import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.editor.Inlay;
-import com.intellij.openapi.editor.InlayProperties;
 import com.intellij.openapi.editor.LogicalPosition;
 import com.intellij.openapi.editor.event.EditorFactoryEvent;
 import com.intellij.openapi.editor.event.EditorFactoryListener;
@@ -269,12 +268,11 @@ public class EditorDiffDecorationManager implements Disposable {
             int anchorOffset = safeLineStartOffset(doc, anchorLine);
 
             // 1. Block inlay: change summary + deleted lines (visual only)
-            InlayProperties props = new InlayProperties()
-                    .relatesToPrecedingText(true)
-                    .showAbove(true)
-                    .priority(0);
             HunkInlayRenderer renderer = new HunkInlayRenderer(hunk, state.getHunks().size());
-            Inlay<HunkInlayRenderer> inlay = editor.getInlayModel().addBlockElement(anchorOffset, props, renderer);
+            // Use the long-standing five-argument overload (relatesToPrecedingText=true,
+            // showAbove=true, priority=0) so the binary stays compatible with IntelliJ 231.
+            Inlay<HunkInlayRenderer> inlay = editor.getInlayModel()
+                    .addBlockElement(anchorOffset, true, true, 0, renderer);
             if (inlay != null) {
                 overlay.inlays.add(inlay);
             }

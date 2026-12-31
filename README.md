@@ -2,7 +2,7 @@
 
 一个**不绑定具体 AI 编程工具**、同时支持 **IntelliJ IDEA 与 VS Code** 的改动审阅插件：当 Codex、Claude Code、Aider 等外部工具修改了项目文件后，在编辑器里直接显示新增/删除/修改，并对**单个改动块（hunk）**、单个文件或全部文件选择 Accept（保留）或 Reject（还原）。
 
-> 当前 IntelliJ 插件与 VS Code 扩展版本均为 `0.6.7`（启动即自动显示主编辑器变更块级行内确认，工具窗口采用 Git 风格文件树/平铺列表并宽窄自适应），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 与 VS Code 1.141.0 上完成自动化验证。公开 Marketplace 发布仍需账号操作，见 GitHub Releases。
+> 当前 IntelliJ 插件与 VS Code 扩展版本均为 `0.6.8`；IntelliJ 插件兼容 build **231–251**（含 IntelliJ IDEA CE 2023.1.7 `IC-231.9423.9`）；VS Code 扩展兼容 1.95+（启动即自动显示主编辑器变更块级行内确认，工具窗口采用 Git 风格文件树/平铺列表并宽窄自适应），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 与 VS Code 1.141.0 上完成自动化验证；231 兼容性通过源码 API 核对，未下载旧 IDE 做运行时测试。公开 Marketplace 发布仍需账号操作，见 GitHub Releases。
 
 插件内部 ID 保持 `io.github.wfuing.ai-diff-review` 不变，以便已安装 0.1.0 的本机版本直接覆盖升级；用户可见的名称、工具窗口、设置页、通知、状态栏、内联标签和构建产物均已使用 `Agent Diff Review` / `agent-diff-review`。
 
@@ -28,7 +28,7 @@ Agent Diff Review 的做法：
 构建产物（运行 `./gradlew buildPlugin` 后生成）：
 
 ```text
-dist/agent-diff-review-0.6.7.zip
+dist/agent-diff-review-0.6.8.zip
 ```
 
 在 IntelliJ IDEA 中打开 **Settings / Preferences → Plugins → ⚙ → Install Plugin from Disk…**，选择上面的 ZIP 并重启 IDE。
@@ -40,13 +40,13 @@ dist/agent-diff-review-0.6.7.zip
 VS Code 扩展位于同仓库的 `vscode-extension/` 目录，不单独建项目。构建产物：
 
 ```text
-vscode-extension/agent-diff-review-0.6.7.vsix
+vscode-extension/agent-diff-review-0.6.8.vsix
 ```
 
 在终端安装到本机 VS Code：
 
 ```bash
-code --install-extension vscode-extension/agent-diff-review-0.6.7.vsix
+code --install-extension vscode-extension/agent-diff-review-0.6.8.vsix
 ```
 
 也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后重新加载 VS Code 窗口，在扩展页确认 **AGENT DIFF REVIEW / wfuing** 已启用。
@@ -134,7 +134,7 @@ VS Code 扩展支持编辑器顶部的“确认保存此文件 / 取消此文件
 - `./gradlew runIde` 隔离沙箱：插件成功加载，示例项目成功打开，无插件异常。未在真实桌面会话进行完整鼠标点选截图（自动化测试已覆盖编辑器 UI 操作路径）。
 - `npm --prefix vscode-extension test`：18/18 通过。
 - VS Code 扩展宿主测试：退出码 0，输出 `AGENT_DIFF_REVIEW_INTEGRATION_OK`。
-- `@vscode/vsce` 打包为 `agent-diff-review-0.6.7.vsix`；用 `code --install-extension` 安装到隔离扩展目录后可由 `--list-extensions` 识别为 `wfuing.agent-diff-review@0.6.7`。
+- `@vscode/vsce` 打包为 `agent-diff-review-0.6.8.vsix`；用 `code --install-extension` 安装到隔离扩展目录后可由 `--list-extensions` 识别为 `wfuing.agent-diff-review@0.6.8`。
 
 开发环境说明：当前构建脚本优先使用 macOS 上的 `/Applications/IntelliJ IDEA CE.app/Contents`；如果不存在本地 IDE，会从 JetBrains 仓库下载 `IC 2025.1`。构建链为 Gradle 9.0.0 + IntelliJ Platform Gradle Plugin 2.20.1，需要 JDK 17+（推荐使用 IDEA 自带的 JBR 21）。
 

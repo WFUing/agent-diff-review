@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.8 — 2026-12-31
+
+- **IntelliJ 兼容范围放宽到 build 231–251**：`plugin.xml` 的 `since-build` 从 `251` 降为 `231`，支持用户当前 `IC-231.9423.9`（IntelliJ IDEA CE 2023.1.7），同时保留已验证到 251.* 的兼容范围。
+- **未下载旧 IDE 的静态兼容适配**：项目仍使用本机 2025.1 平台编译；对照 IntelliJ `231.9423.9` 源码确认 `InlayModel.addAfterLineEndElement`、`InlayProperties`、`ActionUpdateThread`、`AnAction.getActionUpdateThread`、`NotificationGroupManager.getInstance` 等关键 API 已存在。
+- 块级 inlay 改用更老的五参数 `addBlockElement(offset, true, true, 0, renderer)`，移除对较新 `InlayProperties` 重载的依赖，降低旧平台二进制风险。
+- 构建脚本仍默认使用本机 2025.1 验证；不要求下载 2023 版 IDE。**限制**：本轮没有在 231.9423.9 上实际安装运行，最终兼容性以用户 IDEA 实机安装结果为准。IntelliJ 35 项测试在 2025.1 平台通过；VS Code 仅同步版本号为 `0.6.8`。
+
 ## 0.6.7 — 2026-12-31
 
 - **IntelliJ 工具窗口标题栏新增“启用”开关**：无需进入 Settings，也不需要在关闭后再找启用按钮；在工具窗口顶部直接取消勾选“启用”即可关闭插件，重新勾选即可恢复。

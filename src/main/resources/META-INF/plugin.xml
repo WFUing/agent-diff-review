@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>io.github.wfuing.ai-diff-review</id>
     <name>Agent Diff Review</name>
-    <version>0.6.7</version>
+    <version>0.6.8</version>
     <vendor url="https://github.com/wfuing">wfuing</vendor>
 
     <description><![CDATA[
@@ -16,7 +16,7 @@
         <p><b>Scope:</b> the plugin detects differences from a baseline; it cannot reliably attribute a change to a particular agent and only tracks files that have a baseline (opened, checkpointed, or synchronized from Git).</p>
     ]]></description>
 
-    <idea-version since-build="251" until-build="251.*"/>
+    <idea-version since-build="231" until-build="251.*"/>
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
