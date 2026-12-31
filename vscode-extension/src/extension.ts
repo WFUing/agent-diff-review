@@ -367,10 +367,22 @@ class AgentDiffExtension implements vscode.Disposable {
   }
 
   private registerCommands(): void {
-    this.registerCommand('agentDiffReview.acceptHunk', (arg, hunkIndex) => {
+    this.registerCommand('agentDiffReview.acceptHunk', async (arg, hunkIndex) => {
       const target = this.resolveHunkTarget(arg, hunkIndex);
       if (!target || !this.service) {
         void vscode.window.showWarningMessage('Agent Diff Review: no pending hunk at the caret.');
+        return;
+      }
+      const liveDocument = this.findOpenDocument(target.filePath);
+      if (liveDocument && this.service.getStateForPath(target.filePath)?.currentContent !== liveDocument.getText()) {
+        this.service.updateDraftContent(target.filePath, liveDocument.getText());
+        void vscode.window.showWarningMessage(
+          t('文件内容已变化，审阅列表已刷新，请重新点击“确认保存”。', 'File content changed. The review list was refreshed; click Confirm & Save again.')
+        );
+        return;
+      }
+      if (!(await this.saveOpenDocument(target.filePath))) {
+        void vscode.window.showErrorMessage('Agent Diff Review could not save the edited file.');
         return;
       }
       if (!this.service.acceptHunk(target.filePath, target.hunkIndex)) {
@@ -392,9 +404,17 @@ class AgentDiffExtension implements vscode.Disposable {
         vscode.window.setStatusBarMessage(t('Agent Diff Review：已取消并恢复此改动块。', 'Agent Diff Review: hunk restored from baseline.'), 1800);
       }
     });
-    this.registerCommand('agentDiffReview.acceptFile', (arg) => {
+    this.registerCommand('agentDiffReview.acceptFile', async (arg) => {
       const filePath = this.resolveFileTarget(arg);
-      if (!filePath || !this.service?.acceptFile(filePath)) {
+      if (!filePath || !this.service) {
+        void vscode.window.showWarningMessage('Agent Diff Review: no pending changes for that file.');
+        return;
+      }
+      if (!(await this.saveOpenDocument(filePath))) {
+        void vscode.window.showErrorMessage('Agent Diff Review could not save the edited file.');
+        return;
+      }
+      if (!this.service.acceptFile(filePath)) {
         void vscode.window.showWarningMessage('Agent Diff Review: no pending changes for that file.');
       } else {
         vscode.window.setStatusBarMessage(t('Agent Diff Review：已确认保存此文件。', 'Agent Diff Review: file saved to baseline.'), 1800);
@@ -413,8 +433,15 @@ class AgentDiffExtension implements vscode.Disposable {
         vscode.window.setStatusBarMessage(t('Agent Diff Review：已取消并恢复此文件。', 'Agent Diff Review: file restored from baseline.'), 1800);
       }
     });
-    this.registerCommand('agentDiffReview.acceptAll', () => {
-      if (!this.service?.acceptAll()) {
+    this.registerCommand('agentDiffReview.acceptAll', async () => {
+      if (!this.service) {
+        return;
+      }
+      if (!(await this.saveReviewedOpenDocuments())) {
+        void vscode.window.showErrorMessage('Agent Diff Review could not save all edited files.');
+        return;
+      }
+      if (!this.service.acceptAll()) {
         vscode.window.setStatusBarMessage('Agent Diff Review: no pending changes.', 2500);
       } else {
         vscode.window.setStatusBarMessage(t('Agent Diff Review：已确认保存全部待确认改动。', 'Agent Diff Review: all pending changes saved to baseline.'), 1800);
@@ -520,8 +547,8 @@ class AgentDiffExtension implements vscode.Disposable {
     this.disposables.push(
       vscode.workspace.onDidOpenTextDocument((document) => void this.captureOpenedDocument(document)),
       vscode.workspace.onDidChangeTextDocument((event) => {
-        if (this.overlayEnabled && this.service?.getStateForPath(event.document.uri.fsPath)) {
-          this.scheduleUiRefresh();
+        if (event.document.uri.scheme === 'file' && event.contentChanges.length > 0) {
+          this.service?.updateDraftContent(event.document.uri.fsPath, event.document.getText());
         }
       }),
       vscode.window.onDidChangeVisibleTextEditors(() => this.refreshDecorations()),
@@ -735,6 +762,48 @@ class AgentDiffExtension implements vscode.Disposable {
       return node.state.filePath;
     }
     return vscode.window.activeTextEditor?.document.uri.fsPath;
+  }
+
+  private findOpenDocument(filePath: string): vscode.TextDocument | undefined {
+    return vscode.workspace.textDocuments.find(
+      (document) => document.uri.scheme === 'file' && document.uri.fsPath === filePath && !document.isClosed
+    );
+  }
+
+  /**
+   * Copies live editor text into the review state (including unsaved manual edits), then saves the
+   * document when Confirm & Save is clicked.
+   */
+  private async saveOpenDocument(filePath: string): Promise<boolean> {
+    const document = this.findOpenDocument(filePath);
+    if (!document) {
+      return true;
+    }
+    this.service?.updateDraftContent(filePath, document.getText());
+    if (!document.isDirty) {
+      return true;
+    }
+    try {
+      return await document.save();
+    } catch {
+      return false;
+    }
+  }
+
+  private async saveReviewedOpenDocuments(): Promise<boolean> {
+    if (!this.service) {
+      return false;
+    }
+    for (const document of [...vscode.workspace.textDocuments]) {
+      if (document.uri.scheme !== 'file') {
+        continue;
+      }
+      this.service.updateDraftContent(document.uri.fsPath, document.getText());
+      if (this.service.getStateForPath(document.uri.fsPath) && !(await this.saveOpenDocument(document.uri.fsPath))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private resolveHunkTarget(arg: unknown, hunkIndex: unknown): { filePath: string; hunkIndex: number } | undefined {

@@ -1,8 +1,13 @@
 package io.github.wfuing.aidiffreview.service;
 
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.editor.EditorFactory;
+import com.intellij.openapi.editor.event.DocumentEvent;
+import com.intellij.openapi.editor.event.DocumentListener;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.FileEditorManagerListener;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.startup.StartupActivity;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -55,7 +60,23 @@ public final class AiDiffReviewStartupActivity implements StartupActivity.DumbAw
                     }
                 });
 
-        // 3. Capture baselines for already-open files (e.g. restored editors)
+        // 3. Manual edits in the main editor become reviewable immediately, even before saving.
+        EditorFactory.getInstance().getEventMulticaster().addDocumentListener(new DocumentListener() {
+            @Override
+            public void documentChanged(@NotNull DocumentEvent event) {
+                try {
+                    Document document = event.getDocument();
+                    VirtualFile file = FileDocumentManager.getInstance().getFile(document);
+                    if (file != null && !file.isDirectory()) {
+                        service.updateDraftContent(file.getPath(), document.getText());
+                    }
+                } catch (Throwable ignored) {
+                    // Document events must never interfere with typing.
+                }
+            }
+        }, project);
+
+        // 4. Capture baselines for already-open files (e.g. restored editors)
         ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed()) {
                 return;

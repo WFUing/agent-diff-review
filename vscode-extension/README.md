@@ -10,6 +10,7 @@
   - 被删除/替换的旧行以红色行尾预览展示，悬停可看完整旧行；
   - 主编辑器第 1 行上方提供 **确认保存此文件 / 取消此文件更改**；每个 hunk 上方有 `Agent Change +N -M`、**确认保存**、**取消** CodeLens；中文界面显示中文按钮，其他语言自动显示英文。
   - 编辑器标题栏（右上角）在当前文件有待确认改动时显示确认保存与取消两个快捷图标；命令完成后状态栏给出简短反馈。
+- **编辑后确认/回退**：在主编辑器直接输入或修改代码（即使尚未保存）会立即成为待确认改动；`确认保存` 会保存当前编辑内容并推进 baseline，`取消` 会恢复 baseline。
 - **精确回滚**：
   - `Accept` 只推进本地 baseline，不重写工作区文件。
   - `Reject` 只还原该 hunk；打开中的文档通过 `WorkspaceEdit` 写回，可继续保留 VS Code 的撤销记录。
@@ -27,7 +28,7 @@
 在仓库根目录执行 `npm --prefix vscode-extension run package`，或在交付目录使用现成的 `.vsix`：
 
 ```bash
-code --install-extension agent-diff-review-0.3.0.vsix
+code --install-extension agent-diff-review-0.4.0.vsix
 ```
 
 也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后在 VS Code 扩展页确认 **Agent Diff Review** 已启用，重新加载窗口。
@@ -74,9 +75,9 @@ code --install-extension agent-diff-review-0.3.0.vsix
 ```bash
 cd vscode-extension
 npm install
-npm test          # TypeScript 编译 + 16 个核心单测
+npm test          # TypeScript 编译 + 17 个核心单测
 npm run compile   # 生成 dist/extension.js
-npm run package   # 生成 agent-diff-review-0.3.0.vsix
+npm run package   # 生成 agent-diff-review-0.4.0.vsix
 ```
 
 此外，本次交付在真实 VS Code `1.141.0` 扩展宿主中运行过集成测试：扩展激活、命令注册、`FileSystemWatcher` 检测外部写入、CodeLens 提供器返回 Accept/Reject、单 hunk Accept 不改文件、Reject 只写回剩余 hunk，均通过。

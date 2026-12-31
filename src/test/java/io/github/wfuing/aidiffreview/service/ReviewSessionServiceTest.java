@@ -2,6 +2,8 @@ package io.github.wfuing.aidiffreview.service;
 
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -277,6 +279,40 @@ public class ReviewSessionServiceTest extends BasePlatformTestCase {
         assertEquals(updated, AiDiffReviewSettings.getInstance(getProject()).getBaseline(file.getPath()));
         assertNotNull(service.getLastGitResolution());
         assertTrue(service.getLastGitResolution().getFiles().contains("Merged.java"));
+    }
+
+    public void testUnsavedEditorEditsCanBeConfirmedAndReverted() throws Exception {
+        String original = "class EditorDraft { int value = 1; }\n";
+        String edited = "class EditorDraft { int value = 2; }\n";
+        String secondEdit = "class EditorDraft { int value = 3; }\n";
+        VirtualFile file = createFile("EditorDraft.java", original);
+        myFixture.openFileInEditor(file);
+        Document document = FileDocumentManager.getInstance().getDocument(file);
+        assertNotNull(document);
+        String path = file.getPath();
+        service.captureBaselineForContent(path, original);
+
+        ApplicationManager.getApplication().runWriteAction(() -> document.setText(edited));
+        service.updateDraftContent(path, document.getText());
+        FileReviewState draftState = service.getStateForPath(path);
+        assertNotNull("unsaved editor edit should become pending", draftState);
+        assertEquals(edited, draftState.getCurrentContent());
+        assertEquals("draft must remain unsaved before confirm", original, Files.readString(Path.of(path), StandardCharsets.UTF_8));
+
+        // Confirm & Save persists the draft to disk and advances baseline.
+        service.acceptFile(path);
+        assertNull(service.getStateForPath(path));
+        assertEquals(edited, Files.readString(Path.of(path), StandardCharsets.UTF_8));
+        assertFalse(FileDocumentManager.getInstance().isDocumentUnsaved(document));
+        assertEquals(edited, AiDiffReviewSettings.getInstance(getProject()).getBaseline(path));
+
+        // Another manual edit is tracked live, and Cancel/Revert restores the accepted baseline.
+        ApplicationManager.getApplication().runWriteAction(() -> document.setText(secondEdit));
+        service.updateDraftContent(path, document.getText());
+        assertNotNull(service.getStateForPath(path));
+        service.rejectFile(path);
+        assertNull(service.getStateForPath(path));
+        assertEquals(edited, Files.readString(Path.of(path), StandardCharsets.UTF_8));
     }
 
     private void runGit(String... args) throws Exception {

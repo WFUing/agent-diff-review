@@ -478,6 +478,43 @@ export class ReviewSessionService {
     }
   }
 
+  /**
+   * Recomputes review state from live editor text without writing the file. This lets ordinary
+   * unsaved user edits be reviewed: Confirm & Save persists the draft, Cancel restores baseline.
+   */
+  updateDraftContent(filePath: string, content: string): boolean {
+    if (this.disposed || !this.acceptPath(filePath) || content.length > MAX_TRACKED_FILE_CHARS) {
+      return false;
+    }
+    const baseline = this.baselines.get(filePath);
+    if (baseline === undefined) {
+      return false;
+    }
+    const hunks = computeHunks(baseline, content);
+    let changed: boolean;
+    if (hunks.length === 0) {
+      changed = this.states.delete(filePath);
+    } else {
+      const old = this.states.get(filePath);
+      const kind: ChangeKind = baseline === '' && content !== '' ? 'added' : old?.changeKind === 'deleted' ? 'deleted' : 'modified';
+      const newState: FileReviewState = {
+        filePath,
+        relativePath: relativize(filePath, this.rootPath),
+        changeKind: kind,
+        baselineContent: baseline,
+        currentContent: content,
+        hunks,
+        lastUpdatedAt: Date.now(),
+        externalChangeDetected: false
+      };
+      changed = this.updateState(newState);
+    }
+    if (changed) {
+      this.fireChange();
+    }
+    return changed;
+  }
+
   rescanTrackedFiles(): void {
     if (this.disposed || !this.isWatching()) {
       return;

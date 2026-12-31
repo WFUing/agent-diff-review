@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — 2026-12-31
+
+- **主编辑器内编辑即审阅**：IntelliJ `DocumentListener` 与 VS Code `onDidChangeTextDocument` 将未保存的普通编辑实时计算为待确认 hunk，不需要先保存或外部写盘。
+- **确认保存真正落盘**：IntelliJ 在确认 hunk/文件/全部时通过 `FileDocumentManager.saveDocument` 保存当前编辑器草稿；VS Code 通过 `TextDocument.save()` 保存脏文档，然后把 baseline 推进到编辑后的内容。
+- **取消/回退恢复已有 baseline**：对该文件再次点击取消或回退时，IntelliJ / VS Code 会丢弃手动草稿并把文件恢复为已确认的 baseline。
+- IntelliJ 插件与 VS Code 扩展版本统一升级为 `0.4.0`；测试更新为 45 项（IntelliJ 28 + VS Code 17）。
+
 ## 0.3.0 — 2026-12-31
 
 - **与 Git 提交/合并自动同步**：IntelliJ 与 VS Code 后台定时检查 Git HEAD。待确认文件一旦已提交或合并进 Git、工作区没有剩余未提交差异，就自动推进 baseline 并从待确认列表移除；仍有未提交改动的文件继续保留。

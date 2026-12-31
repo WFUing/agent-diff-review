@@ -370,6 +370,55 @@ public class ReviewSessionService implements Disposable {
         }
     }
 
+    /**
+     * Recomputes pending hunks from live editor text without touching the disk. Unsaved manual edits
+     * therefore become reviewable: Confirm &amp; Save persists them, Cancel restores the baseline.
+     */
+    public void updateDraftContent(@NotNull String path, @NotNull String content) {
+        if (disposed || content.length() > MAX_TRACKED_FILE_CHARS || isIgnoredPath(path)) {
+            return;
+        }
+        String basePath = project.getBasePath();
+        if (!isInsideProject(path, basePath)) {
+            return;
+        }
+        String baseline;
+        synchronized (lock) {
+            baseline = baselines.get(path);
+        }
+        if (baseline == null) {
+            return;
+        }
+        List<DiffHunk> hunks = LineDiffEngine.computeHunks(baseline, content);
+        boolean changed;
+        synchronized (lock) {
+            if (hunks.isEmpty()) {
+                changed = states.remove(path) != null;
+            } else {
+                FileReviewState old = states.get(path);
+                ChangeKind kind = (baseline.isEmpty() && !content.isEmpty())
+                        ? ChangeKind.ADDED
+                        : (old != null && old.getChangeKind() == ChangeKind.DELETED
+                        ? ChangeKind.DELETED
+                        : ChangeKind.MODIFIED);
+                FileReviewState newState = new FileReviewState(
+                        path,
+                        relativize(path),
+                        kind,
+                        baseline,
+                        content,
+                        hunks,
+                        System.currentTimeMillis(),
+                        false
+                );
+                changed = updateStateLocked(path, newState);
+            }
+        }
+        if (changed) {
+            notifyListeners();
+        }
+    }
+
     private void setPersistedBaseline(String path, String content) {
         AiDiffReviewSettings settings = getSettings();
         if (settings != null) {
@@ -622,6 +671,9 @@ public class ReviewSessionService implements Disposable {
         if (state == null || hunk == null) {
             return;
         }
+        if (!saveOpenDocument(path)) {
+            return;
+        }
         String newBaseline = HunkApplier.acceptHunk(state.getBaselineContent(), hunk);
         synchronized (lock) {
             if (states.get(path) != state) {
@@ -697,6 +749,12 @@ public class ReviewSessionService implements Disposable {
      * are intentionally left for the next scan instead of being silently accepted.
      */
     public void acceptFile(String path) {
+        if (getStateForPath(path) == null) {
+            return;
+        }
+        if (!saveOpenDocument(path)) {
+            return;
+        }
         boolean changed = false;
         synchronized (lock) {
             FileReviewState state = states.get(path);
@@ -753,8 +811,11 @@ public class ReviewSessionService implements Disposable {
             return;
         }
         boolean changed = false;
-        synchronized (lock) {
-            for (FileReviewState state : snapshot) {
+        for (FileReviewState state : snapshot) {
+            if (!saveOpenDocument(state.getFilePath())) {
+                continue;
+            }
+            synchronized (lock) {
                 if (states.get(state.getFilePath()) != state) {
                     continue;
                 }
@@ -1168,6 +1229,30 @@ public class ReviewSessionService implements Disposable {
                 reportWriteFailure("write", path, error);
             }
             return ok[0];
+        });
+    }
+
+    /** Persists unsaved editor text when the user confirms a pending change. */
+    private boolean saveOpenDocument(String path) {
+        return runOnEdtAndWait(() -> {
+            if (disposed || project.isDisposed()) {
+                return false;
+            }
+            VirtualFile file = LocalFileSystem.getInstance().findFileByPath(path);
+            if (file == null || !file.isValid()) {
+                return true;
+            }
+            Document document = FileDocumentManager.getInstance().getCachedDocument(file);
+            if (document == null || !FileDocumentManager.getInstance().isDocumentUnsaved(document)) {
+                return true;
+            }
+            try {
+                FileDocumentManager.getInstance().saveDocument(document);
+                return true;
+            } catch (Throwable error) {
+                reportWriteFailure("save", path, error);
+                return false;
+            }
         });
     }
 

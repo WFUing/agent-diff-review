@@ -99,5 +99,36 @@ export async function run(): Promise<void> {
     'line-1\nCHANGED-2\nline-3\nline-4\nline-5\n',
     'Reject should restore only the remaining hunk'
   );
+
+  // Manual edits in the main editor (unsaved) should be reviewable: Confirm & Save persists the
+  // draft and advances baseline; Cancel restores that accepted baseline.
+  const manualEdit = 'line-1\nMANUAL-EDIT\nline-3\nline-4\nline-5\n';
+  const manualDocument = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+  const manualEditor = await vscode.window.showTextDocument(manualDocument);
+  const fullRange = new vscode.Range(
+    manualDocument.positionAt(0),
+    manualDocument.positionAt(manualDocument.getText().length)
+  );
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(manualDocument.uri, fullRange, manualEdit);
+  assert.equal(await vscode.workspace.applyEdit(edit), true);
+  assert.ok(manualEditor);
+  assert.ok(await waitFor(() => service.getStateForPath(filePath)?.currentContent === manualEdit), 'draft edit should become pending');
+  assert.equal(await vscode.commands.executeCommand('agentDiffReview.acceptFile', filePath), undefined);
+  assert.ok(await waitFor(() => service.getStateForPath(filePath) === undefined), 'Confirm & Save should clear pending state');
+  assert.equal(readFileSync(filePath, 'utf8'), manualEdit, 'Confirm & Save must persist the edited document');
+  assert.equal(manualEditor.document.isDirty, false);
+
+  const secondManualEdit = 'line-1\nMANUAL-REVERT\nline-3\nline-4\nline-5\n';
+  const edit2 = new vscode.WorkspaceEdit();
+  edit2.replace(manualDocument.uri, new vscode.Range(
+    manualDocument.positionAt(0),
+    manualDocument.positionAt(manualDocument.getText().length)
+  ), secondManualEdit);
+  assert.equal(await vscode.workspace.applyEdit(edit2), true);
+  assert.ok(await waitFor(() => service.getStateForPath(filePath)?.currentContent === secondManualEdit), 'second draft edit should become pending');
+  assert.equal(await vscode.commands.executeCommand('agentDiffReview.rejectFile', filePath), undefined);
+  assert.ok(await waitFor(() => service.getStateForPath(filePath) === undefined), 'Cancel should clear pending state');
+  assert.equal(readFileSync(filePath, 'utf8'), manualEdit, 'Cancel must restore the accepted baseline');
   console.log('AGENT_DIFF_REVIEW_INTEGRATION_OK');
 }

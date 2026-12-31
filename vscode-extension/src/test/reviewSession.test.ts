@@ -274,3 +274,37 @@ test('committed or merged agent changes auto-resolve and report their file names
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test('unsaved draft edits can be confirmed or reverted from the editor', async () => {
+  const { base, root, storage } = tempProject();
+  try {
+    const filePath = path.join(root, 'Draft.java');
+    const original = 'class Draft { int value = 1; }\n';
+    const edited = 'class Draft { int value = 2; }\n';
+    const secondEdit = 'class Draft { int value = 3; }\n';
+    writeFileSync(filePath, original);
+    const service = new ReviewSessionService({ rootPath: root, storageDir: storage, debounceMs: 5 });
+    service.captureBaselineForContent(filePath, original);
+
+    assert.equal(service.updateDraftContent(filePath, edited), true);
+    const state = service.getStateForPath(filePath);
+    assert.ok(state);
+    assert.equal(state.currentContent, edited);
+    assert.equal(readFileSync(filePath, 'utf8'), original, 'live draft must not write to disk by itself');
+
+    // Confirm & Save advances the baseline to the edited text. The extension persists the open doc.
+    assert.equal(service.acceptFile(filePath), true);
+    assert.equal(service.getStateForPath(filePath), undefined);
+    assert.equal(service.getBaseline(filePath), edited);
+
+    // A second unsaved edit becomes pending and Cancel/Revert restores the accepted baseline.
+    assert.equal(service.updateDraftContent(filePath, secondEdit), true);
+    assert.ok(service.getStateForPath(filePath));
+    assert.equal(await service.rejectFile(filePath), true);
+    assert.equal(service.getStateForPath(filePath), undefined);
+    assert.equal(readFileSync(filePath, 'utf8'), edited);
+    service.dispose();
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
