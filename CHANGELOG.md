@@ -1,5 +1,10 @@
 # Changelog
 
+## License update — 2026-12-31
+
+- 仓库、IntelliJ 插件与 VS Code 扩展统一采用 MIT License。
+- VS Code 扩展包移除 `private` 标记并更新许可证元数据，为 Visual Studio Marketplace 发布做准备。
+
 ## VS Code extension 0.1.0 — 2026-12-31
 
 - 同一仓库新增 `vscode-extension/`：不绑定具体 Agent 的外部改动审阅。

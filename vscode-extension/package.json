@@ -4,8 +4,7 @@
   "description": "Review external coding-agent changes in VS Code. See added and deleted lines, then accept or reject individual hunks, files, or all pending changes.",
   "version": "0.1.0",
   "publisher": "wfuing",
-  "license": "UNLICENSED",
-  "private": true,
+  "license": "MIT",
   "engines": {
     "vscode": "^1.95.0"
   },

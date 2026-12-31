@@ -83,4 +83,4 @@ npm run package   # 生成 agent-diff-review-0.1.0.vsix
 
 ## 许可
 
-当前仓库尚未选择开源许可证；该 VS Code 扩展标记为 `UNLICENSED`。发布到 Visual Studio Marketplace 前请由仓库所有者决定许可证并创建 Publisher 账号。
+本项目采用 [MIT License](../LICENSE)。VS Code 扩展包 `package.json` 的许可证字段为 `MIT`。

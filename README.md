@@ -242,4 +242,4 @@ Reject(hunk)  → EDT 上的 WriteCommandAction 写回旧内容 → 重新计算
 
 ## 许可
 
-尚未选择开源许可证。发布到 GitHub 前请由仓库所有者决定并补充 `LICENSE`。
+本项目采用 [MIT License](LICENSE)。IntelliJ 插件与 VS Code 扩展均以 MIT 许可证发布。
