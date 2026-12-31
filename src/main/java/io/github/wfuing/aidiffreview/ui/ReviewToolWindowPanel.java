@@ -15,6 +15,7 @@ import com.intellij.ui.JBColor;
 import com.intellij.ui.SimpleColoredComponent;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.JBLabel;
+import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.util.ui.JBUI;
 import io.github.wfuing.aidiffreview.editor.EditorDiffDecorationManager;
@@ -107,6 +108,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     @SuppressWarnings("FieldCanBeLocal")
     private final ReviewSessionService service;
     private final JBLabel statsLabel = new JBLabel();
+    private final JBCheckBox enabledToggle;
     private final JPanel contentPanel = new JPanel(new CardLayout());
     private final DefaultMutableTreeNode treeRoot = new DefaultMutableTreeNode();
     private final JTree fileTree = new JTree(new DefaultTreeModel(treeRoot));
@@ -178,6 +180,12 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 zh ? "展开" : "Expand",
                 NEUTRAL_BTN, BORDER, null, false, 5, 9
         );
+        enabledToggle = new JBCheckBox(zh ? "启用" : "Enabled", true);
+        enabledToggle.setOpaque(false);
+        enabledToggle.setFocusable(false);
+        enabledToggle.setToolTipText(zh
+                ? "工具窗口内的总开关：取消勾选立即暂停插件全部功能，重新勾选即可恢复"
+                : "Master switch in the tool window: uncheck to suspend every plugin feature, recheck to resume");
 
         configureFileTree();
         add(buildHeader(zh), BorderLayout.NORTH);
@@ -209,6 +217,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         statsLabel.setHorizontalAlignment(SwingConstants.RIGHT);
         titleRow.add(title, BorderLayout.WEST);
         titleRow.add(statsLabel, BorderLayout.CENTER);
+        titleRow.add(enabledToggle, BorderLayout.EAST);
 
         JPanel actions = new JPanel();
         actions.setOpaque(false);
@@ -438,6 +447,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         modeButton.addActionListener(e -> setTreeMode(!treeMode));
         collapseButton.addActionListener(e -> collapseAllDirectories());
         expandButton.addActionListener(e -> expandAllDirectories());
+        enabledToggle.addActionListener(e -> setMasterSwitch(enabledToggle.isSelected()));
     }
 
     private void reloadFromService() {
@@ -447,6 +457,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
             }
             List<FileReviewState> states = service != null ? service.getReviewStates() : List.of();
             boolean pluginEnabled = service == null || service.isPluginEnabled();
+            enabledToggle.setSelected(pluginEnabled);
             boolean hasChanges = !states.isEmpty();
             confirmAllButton.setEnabled(pluginEnabled && hasChanges);
             cancelAllButton.setEnabled(pluginEnabled && hasChanges);
@@ -763,8 +774,8 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
 
         JBLabel body = new JBLabel("<html><div style='text-align:center;width:300px;color:#8B949E'>"
                 + (zh
-                ? "已暂停文件监听、改动记录、编辑器高亮、通知和状态栏提示。<br>可在 Settings → Tools → Agent Diff Review 重新开启。"
-                : "File watching, change review, editor decorations, notifications and status bar updates are suspended.<br>Re-enable it in Settings → Tools → Agent Diff Review.")
+                ? "已暂停文件监听、改动记录、编辑器高亮、通知和状态栏提示。<br>重新勾选工具窗口顶部的“启用”，或点击下方按钮即可恢复。"
+                : "File watching, change review, editor decorations, notifications and status bar updates are suspended.<br>Recheck Enabled at the top of this tool window, or use the button below to resume.")
                 + "</div></html>");
         body.setFont(body.getFont().deriveFont(12f));
         body.setAlignmentX(CENTER_ALIGNMENT);
@@ -820,6 +831,23 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 ? (zh ? "切换为平铺文件列表" : "Switch to flat file list")
                 : (zh ? "切换为按目录分组的文件树" : "Switch to directory tree"));
         reloadFromService();
+    }
+
+    /** Tool-window master switch: same persisted setting as Settings > Tools > Agent Diff Review. */
+    private void setMasterSwitch(boolean enabled) {
+        AiDiffReviewSettings settings = AiDiffReviewSettings.getInstance(project);
+        if (settings == null) {
+            return;
+        }
+        if (settings.isPluginEnabled() == enabled) {
+            return;
+        }
+        settings.setPluginEnabled(enabled);
+        if (service != null) {
+            service.onPluginEnabledChanged(enabled);
+        } else {
+            reloadFromService();
+        }
     }
 
     private String modeButtonLabel(boolean zh) {

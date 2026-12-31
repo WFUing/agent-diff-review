@@ -10,6 +10,7 @@ import io.github.wfuing.aidiffreview.service.ReviewSessionService;
 import io.github.wfuing.aidiffreview.settings.AiDiffReviewSettings;
 
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JTree;
 import java.awt.Component;
 import java.awt.Container;
@@ -210,6 +211,40 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
         }
     }
 
+    public void testToolWindowHeaderSwitchTurnsPluginOffAndOnDirectly() {
+        ReviewSessionService service = ReviewSessionService.getInstance(getProject());
+        AiDiffReviewSettings settings = AiDiffReviewSettings.getInstance(getProject());
+        ReviewToolWindowPanel panel = new ReviewToolWindowPanel(getProject());
+        try {
+            JCheckBox enabled = findCheckBox(panel, "启用", "Enabled");
+            assertNotNull("tool window header must expose a direct master switch", enabled);
+            assertTrue("tool-window switch starts checked because the plugin is enabled by default",
+                    enabled.isSelected());
+
+            enabled.doClick();
+            assertFalse("unchecking in the tool window persists the master switch as off",
+                    settings.isPluginEnabled());
+            assertFalse("service is suspended immediately from the tool-window switch",
+                    service.isPluginEnabled());
+            assertFalse("the checkbox reflects the off state", enabled.isSelected());
+            assertTrue("unchecking shows the disabled panel inside the tool window",
+                    panel.isDisabledStateVisible());
+            assertTrue("the disabled tool window must not list pending files", panel.displayedRowTexts().isEmpty());
+
+            enabled.doClick();
+            assertTrue("rechecking in the tool window persists the master switch as on",
+                    settings.isPluginEnabled());
+            assertTrue("service resumes immediately from the tool-window switch", service.isPluginEnabled());
+            assertTrue("the checkbox reflects the on state", enabled.isSelected());
+            assertFalse("rechecking leaves the disabled panel", panel.isDisabledStateVisible());
+        } finally {
+            settings.setPluginEnabled(true);
+            service.onPluginEnabledChanged(true);
+            panel.dispose();
+            service.acceptAll();
+        }
+    }
+
     private VirtualFile createFile(String relativePath, String content) throws IOException {
         VirtualFile root = LocalFileSystem.getInstance().findFileByPath(getProject().getBasePath());
         assertNotNull(root);
@@ -248,6 +283,33 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             for (String label : labels) {
                 if (label.equals(button.getText())) {
                     return button;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static JCheckBox findCheckBox(Container root, String... labels) {
+        if (root instanceof JCheckBox) {
+            String text = ((JCheckBox) root).getText();
+            for (String label : labels) {
+                if (label.equals(text)) {
+                    return (JCheckBox) root;
+                }
+            }
+        }
+        for (Component child : root.getComponents()) {
+            if (child instanceof Container) {
+                JCheckBox found = findCheckBox((Container) child, labels);
+                if (found != null) {
+                    return found;
+                }
+            } else if (child instanceof JCheckBox) {
+                String text = ((JCheckBox) child).getText();
+                for (String label : labels) {
+                    if (label.equals(text)) {
+                        return (JCheckBox) child;
+                    }
                 }
             }
         }
