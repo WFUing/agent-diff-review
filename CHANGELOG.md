@@ -1,5 +1,13 @@
 # Changelog
 
+## VS Code extension 0.1.0 — 2026-12-31
+
+- 同一仓库新增 `vscode-extension/`：不绑定具体 Agent 的外部改动审阅。
+- 支持绿色新增/修改行高亮、红色删除预览、逐 hunk `Agent Change +N -M` / `Accept` / `Reject` CodeLens。
+- 支持 Activity Bar 中的文件/hunk 树、状态栏统计、逐文件与全部接受/拒绝、原生 `vscode.diff`。
+- 支持 Git HEAD 首基线、Sync Git Changes、Set Checkpoint、本地 baseline 持久化、删除文件恢复、新文件逐块拒绝后删除、重命名按删+增回滚。
+- 15 项 Node 核心单测与真实 VS Code 1.141.0 扩展宿主集成测试通过；可打包为 `.vsix` 并安装。
+
 ## 0.1.1 — 2026-12-31
 
 - 插件显示名称改为 **Agent Diff Review**，避免与 Marketplace 上已有的同名插件混淆。

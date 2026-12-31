@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import type { AgentDiffReviewApi } from '../extension';
+
+async function waitFor(predicate: () => boolean, timeoutMs = 6000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return predicate();
+}
+
+/**
+ * Runs inside a real VS Code Extension Host launched with --extensionTestsPath.
+ * Not part of the Node unit-test glob.
+ */
+export async function run(): Promise<void> {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  assert.ok(folder, 'integration test requires an open workspace folder');
+  const extension = vscode.extensions.getExtension<AgentDiffReviewApi>('wfuing.agent-diff-review');
+  assert.ok(extension, 'Agent Diff Review extension should be discoverable');
+  const api = await extension.activate();
+  assert.ok(api.getService(), 'extension should create a review service for the workspace');
+
+  const commands = await vscode.commands.getCommands(true);
+  for (const command of [
+    'agentDiffReview.acceptHunk',
+    'agentDiffReview.rejectHunk',
+    'agentDiffReview.acceptFile',
+    'agentDiffReview.rejectFile',
+    'agentDiffReview.acceptAll',
+    'agentDiffReview.rejectAll',
+    'agentDiffReview.syncGit',
+    'agentDiffReview.checkpoint',
+    'agentDiffReview.openDiff'
+  ]) {
+    assert.ok(commands.includes(command), `missing command ${command}`);
+  }
+
+  const root = folder.uri.fsPath;
+  const filePath = path.join(root, 'IntegrationDemo.java');
+  const original = 'line-1\nline-2\nline-3\nline-4\nline-5\n';
+  const modified = 'line-1\nCHANGED-2\nline-3\nCHANGED-4\nline-5\n';
+  writeFileSync(filePath, original, 'utf8');
+  const document = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+  const editor = await vscode.window.showTextDocument(document);
+  assert.ok(editor);
+
+  const service = api.getService();
+  assert.ok(service);
+  // Opening the document captures its baseline. Git fallback is only used when a repository
+  // exists, so the untracked integration file uses its initial content as baseline.
+  assert.ok(await waitFor(() => service.getBaseline(filePath) === original), 'baseline was not captured on open');
+
+  // Write from outside the editor, simulating Codex / Claude Code writing to disk.
+  writeFileSync(filePath, modified, 'utf8');
+  const detectedByWatcher = await waitFor(() => service.getStateForPath(filePath) !== undefined, 5000);
+  if (!detectedByWatcher) {
+    // Some CI environments disable file watchers; explicit Refresh must still pick it up.
+    await vscode.commands.executeCommand('agentDiffReview.refresh');
+  }
+  assert.ok(await waitFor(() => service.getStateForPath(filePath) !== undefined), 'external write was not detected');
+  assert.equal(detectedByWatcher, true, 'VS Code FileSystemWatcher should detect the external write');
+
+  let state = service.getStateForPath(filePath);
+  assert.ok(state);
+  assert.equal(state.hunks.length, 2);
+  assert.equal(state.changeKind, 'modified');
+
+  const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
+    'vscode.executeCodeLensProvider',
+    document.uri
+  );
+  assert.ok(Array.isArray(lenses));
+  assert.ok(
+    lenses.some((lens) => lens.command?.command === 'agentDiffReview.acceptHunk'),
+    'Accept CodeLens should be contributed for a pending file'
+  );
+  assert.ok(
+    lenses.some((lens) => lens.command?.command === 'agentDiffReview.rejectHunk'),
+    'Reject CodeLens should be contributed for a pending file'
+  );
+
+  await vscode.commands.executeCommand('agentDiffReview.acceptHunk', filePath, state.hunks[0].index);
+  state = service.getStateForPath(filePath);
+  assert.ok(state);
+  assert.equal(state.baselineContent, 'line-1\nCHANGED-2\nline-3\nline-4\nline-5\n');
+  assert.equal(readFileSync(filePath, 'utf8'), modified, 'Accept must not rewrite the working file');
+
+  await vscode.commands.executeCommand('agentDiffReview.rejectFile', filePath);
+  assert.ok(await waitFor(() => service.getStateForPath(filePath) === undefined), 'reject file should clear pending state');
+  assert.equal(
+    readFileSync(filePath, 'utf8'),
+    'line-1\nCHANGED-2\nline-3\nline-4\nline-5\n',
+    'Reject should restore only the remaining hunk'
+  );
+  console.log('AGENT_DIFF_REVIEW_INTEGRATION_OK');
+}

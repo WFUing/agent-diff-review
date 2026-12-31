@@ -8,4 +8,8 @@ out/
 *.iml
 *.log
 *.hprof
+node_modules/
+vscode-extension/dist/
+vscode-extension/out/
+vscode-extension/*.vsix
 .DS_Store

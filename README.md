@@ -1,8 +1,8 @@
 # Agent Diff Review
 
-一个**不绑定具体 AI 编程工具**的 IntelliJ IDEA 插件：当 Codex、Claude Code、Aider 等外部工具修改了项目文件后，在编辑器里直接显示新增/删除/修改，并对**单个改动块（hunk）**、单个文件或全部文件选择 Accept（保留）或 Reject（还原）。
+一个**不绑定具体 AI 编程工具**、同时支持 **IntelliJ IDEA 与 VS Code** 的改动审阅插件：当 Codex、Claude Code、Aider 等外部工具修改了项目文件后，在编辑器里直接显示新增/删除/修改，并对**单个改动块（hunk）**、单个文件或全部文件选择 Accept（保留）或 Reject（还原）。
 
-> 当前是本地原型 `0.1.1`（显示名称由 `AI Diff Review` 更名为 `Agent Diff Review`），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 上完成自动化集成测试与 Plugin Verifier 校验；尚未发布到 JetBrains Marketplace。
+> 当前 IntelliJ 插件版本为 `0.1.1`（显示名称由 `AI Diff Review` 更名为 `Agent Diff Review`），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 上完成自动化集成测试与 Plugin Verifier 校验；VS Code 扩展版本为 `0.1.0`，已在 VS Code 1.141.0 的扩展宿主中通过集成测试。两者均尚未发布到公开 Marketplace。
 
 插件内部 ID 保持 `io.github.wfuing.ai-diff-review` 不变，以便已安装 0.1.0 的本机版本直接覆盖升级；用户可见的名称、工具窗口、设置页、通知、状态栏、内联标签和构建产物均已使用 `Agent Diff Review` / `agent-diff-review`。
 
@@ -12,11 +12,11 @@
 
 Agent Diff Review 的做法：
 
-- **零接入**：不要求 Agent 支持 MCP、Hooks 或特定协议，只看 IntelliJ VFS 看到的文件变化。
-- **就地审阅**：绿色高亮新增/修改行，红色块内联展示被删除的旧行，每个 hunk 自带 `Accept` / `Reject`。
+- **零接入**：不要求 Agent 支持 MCP、Hooks 或特定协议，只看 IDE 文件系统事件。
+- **就地审阅**：绿色高亮新增/修改行，红色展示被删除的旧行；IntelliJ 使用 block inlay，VS Code 使用 CodeLens + 行装饰 + 原生 diff。
 - **真正选择性保留**：Accept 只推进该块的 baseline、不改工作区；Reject 只把该块还原到 baseline。其余未处理的改动继续保留为待审阅状态。
-- **多入口**：右侧 `Agent Diff Review` 工具窗口、底部状态栏、编辑器内联按钮、Tools 菜单和快捷键。
-- **本地处理**：没有网络请求、遥测或上传；源码快照只保存在本机 IDE 的项目缓存中。
+- **多入口**：IntelliJ 的右侧工具窗口 / VS Code 的 Activity Bar 侧边栏、底部状态栏、编辑器内操作和快捷键。
+- **本地处理**：没有网络请求、遥测或上传；源码快照只保存在本机 IDE 缓存中。
 
 完整调研（JetBrains Marketplace 上已有的同类插件、CatPaw 的改动审阅交互）见 [docs/competitor-analysis.md](docs/competitor-analysis.md)。
 
@@ -32,7 +32,25 @@ dist/agent-diff-review-0.1.1.zip
 
 版本范围：`since-build 251`，`until-build 251.*`（IntelliJ IDEA 2025.1.x）。更高版本尚未验证，因此没有放开安装范围。
 
-## 使用方式
+### VS Code
+
+VS Code 扩展位于同仓库的 `vscode-extension/` 目录，不单独建项目。构建产物：
+
+```text
+vscode-extension/agent-diff-review-0.1.0.vsix
+```
+
+在终端安装到本机 VS Code：
+
+```bash
+code --install-extension vscode-extension/agent-diff-review-0.1.0.vsix
+```
+
+也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后重新加载 VS Code 窗口，在扩展页确认 **AGENT DIFF REVIEW / wfuing** 已启用。
+
+VS Code 扩展支持逐 hunk 的 `Accept` / `Reject` CodeLens、红色删除预览、侧边栏文件/hunk 列表、状态栏、Git 同步、checkpoint、原生 `vscode.diff` 和本地 baseline。完整说明见 [vscode-extension/README.md](vscode-extension/README.md)。
+
+## IntelliJ IDEA 使用方式
 
 ### 1. 建立 baseline（审阅基准）
 
@@ -92,7 +110,7 @@ dist/agent-diff-review-0.1.1.zip
 
 ## 已验证的行为
 
-本仓库包含 25 个自动化测试，全部通过：
+本仓库包含 40 个自动化测试（IntelliJ 25 + VS Code 核心 15），全部通过；VS Code 扩展还通过了真实扩展宿主集成测试：
 
 | 层次 | 覆盖内容 |
 | --- | --- |
@@ -100,12 +118,17 @@ dist/agent-diff-review-0.1.1.zip
 | `HunkApplierTest` | 单块 Accept/Reject、逐块接受全部/拒绝全部后的等价性、新文件往返、换行变更 |
 | `ReviewSessionServiceTest` | 真实 IntelliJ VFS 文件、外部写入检测、按块接受+拒绝、整文件操作、新文件删除、被删文件恢复、重命名恢复、忽略构建目录、Git HEAD 回退、模拟重启后从本地 baseline 恢复待审改动 |
 | `EditorOverlayIntegrationTest` | 真实 IntelliJ `Editor` + `InlayModel` + `MarkupModel`：每块一个 block inlay、绿色行高亮与红色删除条、执行实际绘制代码、触发 Accept 后只移除该块、再触发 Reject 后真实文件精确回滚 |
+| VS Code `diff.test.ts` / `reviewSession.test.ts` | 15 项核心测试：空文件/CRLF/多 hunk、逐块接受拒绝、新文件删除、被删文件恢复、Git HEAD 首基线、持久 baseline 重启恢复、Git 同步（修改/删除/未跟踪/重命名）、checkpoint、忽略构建目录 |
+| VS Code 扩展宿主 `integration.ts` | 在 VS Code 1.141.0 中真实激活扩展：命令注册、`FileSystemWatcher` 检测外部写入、CodeLens 提供器返回 Accept/Reject、Accept 不改工作区、Reject 只回滚剩余 hunk |
 
 校验结果：
 
 - `./gradlew test`：25/25 通过。
 - `./gradlew verifyPlugin`：针对 `IC-251.25410.129` 兼容，无 API/配置问题。
 - `./gradlew runIde` 隔离沙箱：插件成功加载，示例项目成功打开，无插件异常。未在真实桌面会话进行完整鼠标点选截图（自动化测试已覆盖编辑器 UI 操作路径）。
+- `npm --prefix vscode-extension test`：15/15 通过。
+- VS Code 扩展宿主测试：退出码 0，输出 `AGENT_DIFF_REVIEW_INTEGRATION_OK`。
+- `@vscode/vsce` 打包为 `agent-diff-review-0.1.0.vsix`；用 `code --install-extension` 安装到隔离扩展目录后，`--list-extensions` 识别为 `wfuing.agent-diff-review@0.1.0`。
 
 开发环境说明：当前构建脚本优先使用 macOS 上的 `/Applications/IntelliJ IDEA CE.app/Contents`；如果不存在本地 IDE，会从 JetBrains 仓库下载 `IC 2025.1`。构建链为 Gradle 9.0.0 + IntelliJ Platform Gradle Plugin 2.20.1，需要 JDK 17+（推荐使用 IDEA 自带的 JBR 21）。
 
@@ -131,6 +154,15 @@ export JAVA_HOME="/Applications/IntelliJ IDEA CE.app/Contents/jbr/Contents/Home"
 ./gradlew -PlocalIdeaPath="/path/to/idea" test buildPlugin
 ```
 
+VS Code 扩展：
+
+```bash
+cd vscode-extension
+npm install
+npm test
+npm run package
+```
+
 ## 实现结构
 
 ```text
@@ -142,6 +174,13 @@ src/main/java/io/github/wfuing/aidiffreview/
 ├── service/      VFS 监听、baseline、调度扫描、Git 同步、线程安全写回
 ├── settings/     项目级配置与本地 baseline 持久化
 └── ui/           工具窗口、状态栏组件、原生并排 diff
+
+vscode-extension/
+├── package.json / src/extension.ts   扩展清单、命令、CodeLens、装饰、TreeView、状态栏
+├── src/core/                         diff、baseline、Git、ReviewSessionService（不依赖 VS Code API）
+├── src/test/                         Node 单测与真实扩展宿主集成测试入口
+├── media/                            Activity Bar 图标
+└── dist/                             打包后的扩展入口（构建生成）
 ```
 
 数据流：
@@ -183,6 +222,7 @@ Reject(hunk)  → EDT 上的 WriteCommandAction 写回旧内容 → 重新计算
 6. **Git 首次基线会包含已有未提交工作**：对受 Git 跟踪的文件，首次打开时以 HEAD 为 baseline 是刻意设计；这些改动不一定全部来自 AI。
 7. **IDE 版本**：只在 macOS + IntelliJ IDEA CE 2025.1.1.1 实测；未在 Windows/Linux、其他 JetBrains IDE 或 2025.2+ 上验证。
 8. **尚未实现的能力**：多文件并排统一 diff、项目树角标、checkpoint 时间线/多级回滚、Agent MCP 反馈、树视图按文件展开 hunk、国际化。
+9. **VS Code 扩展的额外边界**：目前只服务第一个工作区文件夹，多根工作区未支持；编辑器内使用 CodeLens/行尾删除预览而非 IntelliJ block inlay；文件监听受 VS Code `files.watcherExclude` 影响；尚未发布到 Visual Studio Marketplace。
 
 ## 改过的默认骨架
 
@@ -198,6 +238,7 @@ Reject(hunk)  → EDT 上的 WriteCommandAction 写回旧内容 → 重新计算
 - 项目服务状态线程安全、baseline 移出 VCS 可见配置；
 - 升级到 Gradle 9 / IntelliJ Platform Gradle Plugin 2.20.1，修复 2025.1 运行沙箱缺失 `nio-fs` 启动参数的问题；
 - 新增 25 个自动化测试、Plugin Verifier 校验与完整文档。
+- 新增同仓库的 VS Code 扩展（TypeScript），实现外部文件监听、逐 hunk Accept/Reject CodeLens、红色删除预览、侧边栏、状态栏、Git 同步与持久 baseline；15 项核心单测与真实 VS Code 扩展宿主集成测试通过。
 
 ## 许可
 

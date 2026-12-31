@@ -1,0 +1,258 @@
+{
+  "name": "agent-diff-review",
+  "displayName": "Agent Diff Review",
+  "description": "Review external coding-agent changes in VS Code. See added and deleted lines, then accept or reject individual hunks, files, or all pending changes.",
+  "version": "0.1.0",
+  "publisher": "wfuing",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "agent",
+    "codex",
+    "claude code",
+    "diff",
+    "review",
+    "accept",
+    "reject"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WFUing/ai-diff-review.git"
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "agentDiffReview",
+          "title": "Agent Diff Review",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "agentDiffReview": [
+        {
+          "id": "agentDiffReview.files",
+          "name": "Pending Changes",
+          "contextualTitle": "Agent Diff Review"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "agentDiffReview.files",
+        "contents": "No pending changes.\nAgent changes are tracked once a file is opened, synchronized from Git, or checkpointed.\n[Sync Git Changes](command:agentDiffReview.syncGit)\n[Set Checkpoint](command:agentDiffReview.checkpoint)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "agentDiffReview.acceptHunk",
+        "title": "Accept Current Hunk",
+        "category": "Agent Diff Review",
+        "icon": "$(check)"
+      },
+      {
+        "command": "agentDiffReview.rejectHunk",
+        "title": "Reject Current Hunk",
+        "category": "Agent Diff Review",
+        "icon": "$(close)"
+      },
+      {
+        "command": "agentDiffReview.prevHunk",
+        "title": "Previous Hunk",
+        "category": "Agent Diff Review",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "agentDiffReview.nextHunk",
+        "title": "Next Hunk",
+        "category": "Agent Diff Review",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "agentDiffReview.acceptFile",
+        "title": "Accept File",
+        "category": "Agent Diff Review",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "agentDiffReview.rejectFile",
+        "title": "Reject File",
+        "category": "Agent Diff Review",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "agentDiffReview.acceptAll",
+        "title": "Accept All Pending Changes",
+        "category": "Agent Diff Review",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "agentDiffReview.rejectAll",
+        "title": "Reject All Pending Changes",
+        "category": "Agent Diff Review",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "agentDiffReview.syncGit",
+        "title": "Sync Git Changes",
+        "category": "Agent Diff Review",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "agentDiffReview.checkpoint",
+        "title": "Set Checkpoint",
+        "category": "Agent Diff Review",
+        "icon": "$(bookmark)"
+      },
+      {
+        "command": "agentDiffReview.refresh",
+        "title": "Refresh Tracked Files",
+        "category": "Agent Diff Review",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "agentDiffReview.openDiff",
+        "title": "Open Side-by-Side Diff",
+        "category": "Agent Diff Review",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "agentDiffReview.openFile",
+        "title": "Open File",
+        "category": "Agent Diff Review",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "agentDiffReview.toggleOverlay",
+        "title": "Toggle Inline Overlay",
+        "category": "Agent Diff Review",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "agentDiffReview.showHunkActions",
+        "title": "Show Hunk Actions",
+        "category": "Agent Diff Review"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "agentDiffReview.acceptAll",
+          "when": "view == agentDiffReview.files",
+          "group": "navigation@1"
+        },
+        {
+          "command": "agentDiffReview.rejectAll",
+          "when": "view == agentDiffReview.files",
+          "group": "navigation@2"
+        },
+        {
+          "command": "agentDiffReview.checkpoint",
+          "when": "view == agentDiffReview.files",
+          "group": "navigation@3"
+        },
+        {
+          "command": "agentDiffReview.syncGit",
+          "when": "view == agentDiffReview.files",
+          "group": "navigation@4"
+        },
+        {
+          "command": "agentDiffReview.refresh",
+          "when": "view == agentDiffReview.files",
+          "group": "navigation@5"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "agentDiffReview.acceptFile",
+          "when": "view == agentDiffReview.files && viewItem == file",
+          "group": "inline@1"
+        },
+        {
+          "command": "agentDiffReview.rejectFile",
+          "when": "view == agentDiffReview.files && viewItem == file",
+          "group": "inline@2"
+        },
+        {
+          "command": "agentDiffReview.acceptHunk",
+          "when": "view == agentDiffReview.files && viewItem == hunk",
+          "group": "inline@1"
+        },
+        {
+          "command": "agentDiffReview.rejectHunk",
+          "when": "view == agentDiffReview.files && viewItem == hunk",
+          "group": "inline@2"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "agentDiffReview.acceptHunk",
+        "key": "ctrl+alt+y",
+        "mac": "cmd+alt+y",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "agentDiffReview.rejectHunk",
+        "key": "ctrl+alt+n",
+        "mac": "cmd+alt+n",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "agentDiffReview.prevHunk",
+        "key": "ctrl+alt+up",
+        "mac": "cmd+alt+up",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "agentDiffReview.nextHunk",
+        "key": "ctrl+alt+down",
+        "mac": "cmd+alt+down",
+        "when": "editorTextFocus"
+      }
+    ],
+    "configuration": {
+      "title": "Agent Diff Review",
+      "properties": {
+        "agentDiffReview.inlineOverlayEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show green line highlights, red deleted-line previews, and per-hunk Accept/Reject CodeLens actions in the editor."
+        },
+        "agentDiffReview.watchExternalChanges": {
+          "type": "boolean",
+          "default": true,
+          "description": "Watch files changed by Codex, Claude Code, or any other process writing to the workspace."
+        },
+        "agentDiffReview.useGitBaselineFallback": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use Git HEAD as the first baseline when a tracked file is seen for the first time."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p tsconfig.json && node scripts/build.mjs",
+    "test": "npm run compile && node --test out/test/*.test.js",
+    "package": "npm run compile && vsce package --no-dependencies --out agent-diff-review-0.1.0.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.95.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.3"
+  }
+}
