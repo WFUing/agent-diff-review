@@ -42,7 +42,7 @@
       "agentDiffReview": [
         {
           "id": "agentDiffReview.files",
-          "name": "Pending Changes",
+          "name": "待确认改动 · Review Queue",
           "contextualTitle": "Agent Diff Review"
         }
       ]
@@ -50,7 +50,7 @@
     "viewsWelcome": [
       {
         "view": "agentDiffReview.files",
-        "contents": "No pending changes.\nAgent changes are tracked once a file is opened, synchronized from Git, or checkpointed.\n[Sync Git Changes](command:agentDiffReview.syncGit)\n[Set Checkpoint](command:agentDiffReview.checkpoint)"
+        "contents": "暂无待确认的 Agent 改动。\n运行 Codex / Claude Code 等工具后，外部写入会自动出现在这里；也可以在编辑器里直接点击“确认保存”或“取消”。\n[扫描 Git 未提交改动](command:agentDiffReview.syncGit)\n[设为当前基线](command:agentDiffReview.checkpoint)"
       }
     ],
     "commands": [

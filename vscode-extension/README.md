@@ -14,7 +14,7 @@
   - `Accept` 只推进本地 baseline，不重写工作区文件。
   - `Reject` 只还原该 hunk；打开中的文档通过 `WorkspaceEdit` 写回，可继续保留 VS Code 的撤销记录。
   - 新文件的所有内容被拒绝后删除该文件；被删除的文件可恢复；重命名按删除旧文件 + 新增新文件处理。
-- **侧边栏 `Agent Diff Review`**：文件节点显示 `NEW` / `DELETED` 与 `+N -M`，展开后列出每个 hunk；节点行内提供 Accept/Reject，右键菜单也可操作。
+- **侧边栏 `Agent Diff Review`**：标题为“待确认改动 · Review Queue”，文件节点显示“待确认 / 新文件 / 已删除”、增删行与改动数量，展开后以 Agent 星标列出每个改动块并展示原内容/新增摘要；节点行内提供确认/取消，右键菜单也可操作。
 - **状态栏**：显示 `Agent Diff: N files (+X -Y)`，点击打开审阅视图。
 - **Git 集成**：`Sync Git Changes` 载入所有未提交改动（包括 staged、unstaged、untracked、删除和重命名），baseline 为 Git HEAD。
 - **Set Checkpoint**：把已知文件和待审文件此刻内容设为新的干净 baseline。

@@ -15,7 +15,7 @@ Agent Diff Review 的做法：
 - **零接入**：不要求 Agent 支持 MCP、Hooks 或特定协议，只看 IDE 文件系统事件。
 - **主编辑区直接操作**：IntelliJ 在编辑器顶部显示“确认保存此文件 / 取消此文件更改”，每个 hunk 提供“确认保存 / 取消”内联按钮；VS Code 在编辑器顶部与每个 hunk 提供相同的 CodeLens，并在编辑器标题栏提供确认/取消图标。
 - **真正选择性保留**：Accept 只推进该块的 baseline、不改工作区；Reject 只把该块还原到 baseline。其余未处理的改动继续保留为待审阅状态。
-- **多入口**：IntelliJ 的右侧工具窗口 / VS Code 的 Activity Bar 侧边栏、底部状态栏、编辑器内操作和快捷键。
+- **多入口**：IntelliJ 的右侧“Agent 审阅工作台” / VS Code 的 Activity Bar 待确认审阅队列、底部状态栏、编辑器内操作和快捷键。工具窗口用紧凑文件卡片展示状态与文件级确认/取消，逐 hunk 的确认/取消只在主编辑器内进行，避免重复的 Git 式清单。
 - **本地处理**：没有网络请求、遥测或上传；源码快照只保存在本机 IDE 缓存中。
 
 完整调研（JetBrains Marketplace 上已有的同类插件、CatPaw 的改动审阅交互）见 [docs/competitor-analysis.md](docs/competitor-analysis.md)。
@@ -110,7 +110,7 @@ VS Code 扩展支持编辑器顶部的“确认保存此文件 / 取消此文件
 
 ## 已验证的行为
 
-本仓库包含 40 个自动化测试（IntelliJ 25 + VS Code 核心 15），全部通过；VS Code 扩展还通过了真实扩展宿主集成测试：
+本仓库包含 41 个自动化测试（IntelliJ 26 + VS Code 核心 15），全部通过；VS Code 扩展还通过了真实扩展宿主集成测试：
 
 | 层次 | 覆盖内容 |
 | --- | --- |
@@ -118,12 +118,13 @@ VS Code 扩展支持编辑器顶部的“确认保存此文件 / 取消此文件
 | `HunkApplierTest` | 单块 Accept/Reject、逐块接受全部/拒绝全部后的等价性、新文件往返、换行变更 |
 | `ReviewSessionServiceTest` | 真实 IntelliJ VFS 文件、外部写入检测、按块接受+拒绝、整文件操作、新文件删除、被删文件恢复、重命名恢复、忽略构建目录、Git HEAD 回退、模拟重启后从本地 baseline 恢复待审改动 |
 | `EditorOverlayIntegrationTest` | 真实 IntelliJ `Editor` + `InlayModel` + `MarkupModel`：每块一个 block inlay、绿色行高亮与红色删除条、执行实际绘制代码、触发 Accept 后只移除该块、再触发 Reject 后真实文件精确回滚 |
+| `ReviewToolWindowPanelTest` | 在真实 IntelliJ 项目中构建审阅工作台：空状态主操作、文件卡片、逐 hunk 确认/取消按钮与文件级确认/取消按钮均存在且可创建 |
 | VS Code `diff.test.ts` / `reviewSession.test.ts` | 15 项核心测试：空文件/CRLF/多 hunk、逐块接受拒绝、新文件删除、被删文件恢复、Git HEAD 首基线、持久 baseline 重启恢复、Git 同步（修改/删除/未跟踪/重命名）、checkpoint、忽略构建目录 |
 | VS Code 扩展宿主 `integration.ts` | 在 VS Code 1.141.0 中真实激活扩展：命令注册、`FileSystemWatcher` 检测外部写入、CodeLens 提供器返回 Accept/Reject、Accept 不改工作区、Reject 只回滚剩余 hunk |
 
 校验结果：
 
-- `./gradlew test`：25/25 通过。
+- `./gradlew test`：26/26 通过。
 - `./gradlew verifyPlugin`：针对 `IC-251.25410.129` 兼容，无 API/配置问题。
 - `./gradlew runIde` 隔离沙箱：插件成功加载，示例项目成功打开，无插件异常。未在真实桌面会话进行完整鼠标点选截图（自动化测试已覆盖编辑器 UI 操作路径）。
 - `npm --prefix vscode-extension test`：15/15 通过。

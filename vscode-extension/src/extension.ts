@@ -172,51 +172,70 @@ class ReviewTreeProvider implements vscode.TreeDataProvider<ReviewTreeNode> {
         state.relativePath,
         state.hunks.length > 0 ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None
       );
-      const tag = state.changeKind === 'added' ? 'NEW ' : state.changeKind === 'deleted' ? 'DELETED ' : '';
-      item.description = `${tag}+${totalAddedLines(state)} -${totalDeletedLines(state)}`;
+      const zh = isChineseUi();
+      const tag =
+        state.changeKind === 'added'
+          ? t('新文件 ', 'NEW ')
+          : state.changeKind === 'deleted'
+            ? t('已删除 ', 'DELETED ')
+            : t('待确认 ', '');
+      item.description = `${tag}+${totalAddedLines(state)} -${totalDeletedLines(state)}${zh ? ` · ${state.hunks.length} 处` : ''}`;
       item.tooltip = new vscode.MarkdownString(
-        `**${state.relativePath}**\n\nBaseline: ${state.changeKind === 'added' ? 'new file' : 'snapshot'}\n\n${state.hunks.length} pending hunk(s)`
+        t(
+          `**${state.relativePath}**\n\n这是一个等待你确认保存或取消的 Agent 文件改动，共 ${state.hunks.length} 处。\n\n展开后可逐个改动块处理，或使用右上角操作。`,
+          `**${state.relativePath}**\n\n${state.hunks.length} pending agent change(s). Expand to confirm or cancel each hunk.`
+        )
       );
       item.iconPath = new vscode.ThemeIcon(
-        state.changeKind === 'added' ? 'new-file' : state.changeKind === 'deleted' ? 'trash' : 'diff-modified'
+        state.changeKind === 'added' ? 'diff-added' : state.changeKind === 'deleted' ? 'diff-removed' : 'diff-modified',
+        new vscode.ThemeColor(
+          state.changeKind === 'added'
+            ? 'gitDecoration.addedResourceForeground'
+            : state.changeKind === 'deleted'
+              ? 'gitDecoration.deletedResourceForeground'
+              : 'gitDecoration.modifiedResourceForeground'
+        )
       );
       item.contextValue = 'file';
       item.id = `file:${state.filePath}`;
       item.command = {
         command: 'agentDiffReview.openFile',
-        title: 'Open File',
+        title: t('打开文件', 'Open File'),
         arguments: [element]
       };
       return item;
     }
     const { state, hunk } = element;
+    const zh = isChineseUi();
     const item = new vscode.TreeItem(
-      `Hunk ${hunk.index + 1}  +${hunk.addedLines.length} -${hunk.deletedLines.length}`,
+      `${t('改动', 'Hunk')} ${hunk.index + 1}  ·  +${hunk.addedLines.length} -${hunk.deletedLines.length}`,
       vscode.TreeItemCollapsibleState.None
     );
     const preview = shortenDeletedPreview(hunk.deletedLines, 60);
-    item.description = preview ? `removed: ${preview}` : 'added lines';
+    item.description = preview
+      ? t(`原内容: ${preview}`, `was: ${preview}`)
+      : t(`新增 ${hunk.addedLines.length} 行`, `${hunk.addedLines.length} added line(s)`);
     const tooltip = new vscode.MarkdownString();
-    tooltip.appendMarkdown(`**${state.relativePath} — Hunk ${hunk.index + 1}**\n\n`);
+    tooltip.appendMarkdown(`**${state.relativePath} — ${t('改动', 'Hunk')} ${hunk.index + 1}**\n\n`);
     if (hunk.deletedLines.length > 0) {
-      tooltip.appendText('Removed:\n');
+      tooltip.appendText(zh ? '原内容（取消此改动时会恢复）：\n' : 'Removed (restored when cancelled):\n');
       for (const line of hunk.deletedLines) {
         tooltip.appendText(`- ${stripLineTerminator(line)}\n`);
       }
     }
     if (hunk.addedLines.length > 0) {
-      tooltip.appendText('\nAdded:\n');
+      tooltip.appendText(zh ? '\n新增内容（确认保存时会保留）：\n' : '\nAdded (kept when confirmed):\n');
       for (const line of hunk.addedLines) {
         tooltip.appendText(`+ ${stripLineTerminator(line)}\n`);
       }
     }
     item.tooltip = tooltip;
-    item.iconPath = new vscode.ThemeIcon('diff');
+    item.iconPath = new vscode.ThemeIcon('sparkle', new vscode.ThemeColor('textLink.foreground'));
     item.contextValue = 'hunk';
     item.id = `hunk:${state.filePath}:${hunk.index}`;
     item.command = {
       command: 'agentDiffReview.openDiff',
-      title: 'Open Side-by-Side Diff',
+      title: t('打开并排对比', 'Open Side-by-Side Diff'),
       arguments: [element.state.filePath]
     };
     return item;
