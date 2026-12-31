@@ -34,12 +34,18 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             JButton cancelAll = findButton(panel, "Cancel All", "取消全部");
             JButton saveFile = findButton(panel, "Save File", "确认此文件");
             JButton cancelFile = findButton(panel, "Cancel File", "取消此文件");
+            JButton collapse = findButton(panel, "Collapse", "折叠");
+            JButton expand = findButton(panel, "Expand", "展开");
             assertNotNull(saveAll);
             assertNotNull(cancelAll);
             assertNotNull(saveFile);
             assertNotNull(cancelFile);
+            assertNotNull(collapse);
+            assertNotNull(expand);
             assertFalse("empty queue has no selected-file save", saveFile.isEnabled());
             assertFalse("empty queue has no selected-file cancel", cancelFile.isEnabled());
+            assertFalse("empty queue has nothing to collapse", collapse.isEnabled());
+            assertFalse("empty queue has nothing to expand", expand.isEnabled());
             assertFalse(panel.getFileTree().isRootVisible());
 
             String dir = "src-" + UUID.randomUUID().toString().substring(0, 8);
@@ -66,10 +72,14 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             assertTrue("pending queue must not contain line/hunk rows",
                     panel.displayedRowTexts().stream().noneMatch(text -> text.contains(":L")));
 
-            // Narrow directory tree: directories are shown, each file row is only its base name.
+            // Narrow directory tree: a single-child directory chain is one compact row, and each
+            // file row shows only its base name.
+            String compactDirectory = dir + "/demo/";
             List<String> rows = panel.displayedRowTexts();
-            assertTrue("directory must be shown: " + rows, rows.contains(dir + "/"));
-            assertTrue("nested directory must be shown: " + rows, rows.contains("demo/"));
+            assertTrue("single-child directory chain must collapse into one row: " + rows,
+                    rows.contains(compactDirectory));
+            assertFalse("parent directory must not occupy its own row: " + rows, rows.contains(dir + "/"));
+            assertFalse("child directory must not occupy its own row: " + rows, rows.contains("demo/"));
             assertTrue("first file must be listed by base name: " + rows, rows.contains("ReviewWorkbenchDemo.java"));
             assertTrue("second file must be listed by base name: " + rows, rows.contains("OtherDemo.java"));
             assertFalse("narrow tree row must not repeat the directory-qualified path: " + rows,
@@ -94,8 +104,7 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             panel.setTreeMode(false);
             rows = panel.displayedRowTexts();
             assertEquals("flat mode must show exactly the two files", 2, rows.size());
-            assertFalse(rows.contains(dir + "/"));
-            assertFalse(rows.contains("demo/"));
+            assertFalse(rows.contains(compactDirectory));
             assertTrue(rows.contains("ReviewWorkbenchDemo.java"));
             assertTrue(rows.contains("OtherDemo.java"));
             panel.applyResponsiveLayout(800);
@@ -108,7 +117,26 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             // Switch back to the default directory tree before exercising selected-file actions.
             panel.applyResponsiveLayout(360);
             panel.setTreeMode(true);
-            assertTrue(panel.displayedRowTexts().contains("demo/"));
+            assertTrue(panel.displayedRowTexts().contains(compactDirectory));
+
+            // Git-style collapsing: the whole subtree collapses to the compact directory row,
+            // and the collapsed state survives a model rebuild (tree -> flat -> tree).
+            assertTrue("collapse is available in tree mode", collapse.isEnabled());
+            assertTrue("expand is available in tree mode", expand.isEnabled());
+            collapse.doClick();
+            rows = panel.displayedRowTexts();
+            assertEquals("collapsed directory subtree must occupy exactly one row: " + rows,
+                    List.of(compactDirectory), rows);
+            panel.setTreeMode(false);
+            assertFalse("collapse has no effect in flat mode", collapse.isEnabled());
+            panel.setTreeMode(true);
+            assertEquals("user-collapsed directory must stay collapsed after rebuilding the model",
+                    List.of(compactDirectory), panel.displayedRowTexts());
+            expand.doClick();
+            rows = panel.displayedRowTexts();
+            assertTrue("expand restores the directory row", rows.contains(compactDirectory));
+            assertTrue("expand restores pending files", rows.contains("ReviewWorkbenchDemo.java"));
+            assertTrue(rows.contains("OtherDemo.java"));
 
             assertFalse("save/cancel buttons stay disabled until a file row is selected", saveFile.isEnabled());
             assertFalse(cancelFile.isEnabled());

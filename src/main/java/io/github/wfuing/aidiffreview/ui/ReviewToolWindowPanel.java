@@ -40,6 +40,8 @@ import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
+import javax.swing.event.TreeExpansionEvent;
+import javax.swing.event.TreeExpansionListener;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeCellRenderer;
@@ -68,10 +70,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Agent-oriented review workbench shown in the "Agent Diff Review" tool window.
@@ -105,6 +109,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private final DefaultMutableTreeNode treeRoot = new DefaultMutableTreeNode();
     private final JTree fileTree = new JTree(new DefaultTreeModel(treeRoot));
     private final Map<String, TreePath> filePaths = new HashMap<>();
+    private final Set<String> collapsedDirectories = new HashSet<>();
     private final RoundButton confirmAllButton;
     private final RoundButton cancelAllButton;
     private final RoundButton confirmFileButton;
@@ -113,8 +118,11 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private final RoundButton syncGitButton;
     private final RoundButton refreshButton;
     private final RoundButton modeButton;
+    private final RoundButton collapseButton;
+    private final RoundButton expandButton;
     private boolean wideLayout;
     private boolean treeMode = true;
+    private boolean updatingTree;
 
     private final Runnable serviceListener = this::reloadFromService;
 
@@ -157,6 +165,14 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         );
         modeButton = new RoundButton(
                 modeButtonLabel(zh),
+                NEUTRAL_BTN, BORDER, null, false, 5, 9
+        );
+        collapseButton = new RoundButton(
+                zh ? "折叠" : "Collapse",
+                NEUTRAL_BTN, BORDER, null, false, 5, 9
+        );
+        expandButton = new RoundButton(
+                zh ? "展开" : "Expand",
                 NEUTRAL_BTN, BORDER, null, false, 5, 9
         );
 
@@ -208,6 +224,8 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         secondaryRow.add(syncGitButton);
         secondaryRow.add(refreshButton);
         secondaryRow.add(modeButton);
+        secondaryRow.add(collapseButton);
+        secondaryRow.add(expandButton);
 
         actions.add(primaryRow);
         actions.add(Box.createVerticalStrut(5));
@@ -249,6 +267,29 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
 
     private void configureFileTree() {
         fileTree.addTreeSelectionListener(event -> updateSelectedFileActions());
+        fileTree.addTreeExpansionListener(new TreeExpansionListener() {
+            @Override
+            public void treeExpanded(TreeExpansionEvent event) {
+                if (updatingTree) {
+                    return;
+                }
+                DirectoryNode directory = directoryAt(event.getPath());
+                if (directory != null) {
+                    collapsedDirectories.remove(directory.path);
+                }
+            }
+
+            @Override
+            public void treeCollapsed(TreeExpansionEvent event) {
+                if (updatingTree) {
+                    return;
+                }
+                DirectoryNode directory = directoryAt(event.getPath());
+                if (directory != null) {
+                    collapsedDirectories.add(directory.path);
+                }
+            }
+        });
         fileTree.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent event) {
@@ -333,6 +374,12 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         modeButton.setToolTipText(treeMode
                 ? (isChinese() ? "切换为平铺文件列表" : "Switch to flat file list")
                 : (isChinese() ? "切换为按目录分组的文件树" : "Switch to directory tree"));
+        collapseButton.setToolTipText(isChinese()
+                ? "折叠所有目录，每个顶层目录收成一行"
+                : "Collapse all directories into their top-level rows");
+        expandButton.setToolTipText(isChinese()
+                ? "展开所有目录，显示全部待审文件"
+                : "Expand all directories and show every pending file");
 
         confirmFileButton.addActionListener(e -> {
             FileReviewState state = selectedFileState();
@@ -384,6 +431,8 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
             }
         });
         modeButton.addActionListener(e -> setTreeMode(!treeMode));
+        collapseButton.addActionListener(e -> collapseAllDirectories());
+        expandButton.addActionListener(e -> expandAllDirectories());
     }
 
     private void reloadFromService() {
@@ -395,6 +444,8 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
             boolean hasChanges = !states.isEmpty();
             confirmAllButton.setEnabled(hasChanges);
             cancelAllButton.setEnabled(hasChanges);
+            collapseButton.setEnabled(hasChanges && treeMode);
+            expandButton.setEnabled(hasChanges && treeMode);
 
             int totalAdded = 0;
             int totalDeleted = 0;
@@ -412,6 +463,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                         + " &nbsp; <span style='color:#2DA44E'>+" + totalAdded + "</span>"
                         + " <span style='color:#E5534B'>-" + totalDeleted + "</span></html>");
             } else {
+                collapsedDirectories.clear();
                 statsLabel.setText("<html><span style='color:#8B949E'>"
                         + (zh ? "全部已处理" : "all clear") + "</span></html>");
             }
@@ -464,6 +516,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 parent.add(new DefaultMutableTreeNode(new FileNode(state), false));
             }
             sortTree(treeRoot);
+            compactDirectories(treeRoot);
         } else {
             for (FileReviewState state : states) {
                 treeRoot.add(new DefaultMutableTreeNode(new FileNode(state), false));
@@ -471,9 +524,12 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         }
         ((DefaultTreeModel) fileTree.getModel()).nodeStructureChanged(treeRoot);
         TreePath rootPath = new TreePath(treeRoot);
-        fileTree.expandPath(rootPath);
-        for (int row = 0; row < fileTree.getRowCount(); row++) {
-            fileTree.expandRow(row);
+        updatingTree = true;
+        try {
+            fileTree.expandPath(rootPath);
+            expandDirectories(treeRoot, rootPath);
+        } finally {
+            updatingTree = false;
         }
         indexFilePaths(treeRoot, rootPath);
         if (selectedPath != null) {
@@ -483,6 +539,64 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
                 fileTree.scrollPathToVisible(restored);
             }
         }
+    }
+
+    /**
+     * Mirrors IDEA's compact-directory display: directory chains with a single subdirectory
+     * collapse into one row such as {@code src/demo/}, while branching directories keep their
+     * normal hierarchy.
+     */
+    private static void compactDirectories(DefaultMutableTreeNode node) {
+        if (node.getUserObject() instanceof DirectoryNode) {
+            while (node.getChildCount() == 1) {
+                DefaultMutableTreeNode onlyChild = (DefaultMutableTreeNode) node.getChildAt(0);
+                if (!(onlyChild.getUserObject() instanceof DirectoryNode)) {
+                    break;
+                }
+                DirectoryNode parent = (DirectoryNode) node.getUserObject();
+                DirectoryNode child = (DirectoryNode) onlyChild.getUserObject();
+                node.setUserObject(new DirectoryNode(parent.name + "/" + child.name, child.path));
+                node.removeAllChildren();
+                List<DefaultMutableTreeNode> moved = new ArrayList<>();
+                for (int i = 0; i < onlyChild.getChildCount(); i++) {
+                    moved.add((DefaultMutableTreeNode) onlyChild.getChildAt(i));
+                }
+                onlyChild.removeAllChildren();
+                for (DefaultMutableTreeNode childNode : moved) {
+                    node.add(childNode);
+                }
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            compactDirectories((DefaultMutableTreeNode) node.getChildAt(i));
+        }
+    }
+
+    private void expandDirectories(DefaultMutableTreeNode node, TreePath path) {
+        if (node != treeRoot) {
+            if (!(node.getUserObject() instanceof DirectoryNode)) {
+                return;
+            }
+            DirectoryNode directory = (DirectoryNode) node.getUserObject();
+            if (collapsedDirectories.contains(directory.path)) {
+                return;
+            }
+        }
+        fileTree.expandPath(path);
+        for (int i = 0; i < node.getChildCount(); i++) {
+            DefaultMutableTreeNode child = (DefaultMutableTreeNode) node.getChildAt(i);
+            if (child.getUserObject() instanceof DirectoryNode) {
+                expandDirectories(child, path.pathByAddingChild(child));
+            }
+        }
+    }
+
+    private static DirectoryNode directoryAt(TreePath path) {
+        if (path == null || !(path.getLastPathComponent() instanceof DefaultMutableTreeNode)) {
+            return null;
+        }
+        Object userObject = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+        return userObject instanceof DirectoryNode ? (DirectoryNode) userObject : null;
     }
 
     private static void sortTree(DefaultMutableTreeNode node) {
@@ -646,6 +760,46 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
 
     private String modeButtonLabel(boolean zh) {
         return treeMode ? (zh ? "平铺" : "Flat") : (zh ? "树状" : "Tree");
+    }
+
+    private void collapseAllDirectories() {
+        if (!treeMode) {
+            return;
+        }
+        List<TreePath> directoryPaths = new ArrayList<>();
+        for (int row = fileTree.getRowCount() - 1; row >= 0; row--) {
+            TreePath path = fileTree.getPathForRow(row);
+            DirectoryNode directory = directoryAt(path);
+            if (directory != null) {
+                collapsedDirectories.add(directory.path);
+                directoryPaths.add(path);
+            }
+        }
+        updatingTree = true;
+        try {
+            for (TreePath path : directoryPaths) {
+                fileTree.collapsePath(path);
+            }
+        } finally {
+            updatingTree = false;
+        }
+        TreePath selection = fileTree.getSelectionPath();
+        if (selection != null && fileTree.getRowForPath(selection) < 0) {
+            fileTree.clearSelection();
+        }
+    }
+
+    private void expandAllDirectories() {
+        if (!treeMode) {
+            return;
+        }
+        collapsedDirectories.clear();
+        updatingTree = true;
+        try {
+            expandDirectories(treeRoot, new TreePath(treeRoot));
+        } finally {
+            updatingTree = false;
+        }
     }
 
     JTree getFileTree() {

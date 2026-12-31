@@ -2,7 +2,7 @@
 
 一个**不绑定具体 AI 编程工具**、同时支持 **IntelliJ IDEA 与 VS Code** 的改动审阅插件：当 Codex、Claude Code、Aider 等外部工具修改了项目文件后，在编辑器里直接显示新增/删除/修改，并对**单个改动块（hunk）**、单个文件或全部文件选择 Accept（保留）或 Reject（还原）。
 
-> 当前 IntelliJ 插件与 VS Code 扩展版本均为 `0.6.3`（启动即自动显示主编辑器变更块级行内确认，工具窗口采用 Git 风格文件树/平铺列表并宽窄自适应），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 与 VS Code 1.141.0 上完成自动化验证。公开 Marketplace 发布仍需账号操作，见 GitHub Releases。
+> 当前 IntelliJ 插件与 VS Code 扩展版本均为 `0.6.4`（启动即自动显示主编辑器变更块级行内确认，工具窗口采用 Git 风格文件树/平铺列表并宽窄自适应），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 与 VS Code 1.141.0 上完成自动化验证。公开 Marketplace 发布仍需账号操作，见 GitHub Releases。
 
 插件内部 ID 保持 `io.github.wfuing.ai-diff-review` 不变，以便已安装 0.1.0 的本机版本直接覆盖升级；用户可见的名称、工具窗口、设置页、通知、状态栏、内联标签和构建产物均已使用 `Agent Diff Review` / `agent-diff-review`。
 
@@ -27,7 +27,7 @@ Agent Diff Review 的做法：
 构建产物（运行 `./gradlew buildPlugin` 后生成）：
 
 ```text
-dist/agent-diff-review-0.6.3.zip
+dist/agent-diff-review-0.6.4.zip
 ```
 
 在 IntelliJ IDEA 中打开 **Settings / Preferences → Plugins → ⚙ → Install Plugin from Disk…**，选择上面的 ZIP 并重启 IDE。
@@ -39,13 +39,13 @@ dist/agent-diff-review-0.6.3.zip
 VS Code 扩展位于同仓库的 `vscode-extension/` 目录，不单独建项目。构建产物：
 
 ```text
-vscode-extension/agent-diff-review-0.6.3.vsix
+vscode-extension/agent-diff-review-0.6.4.vsix
 ```
 
 在终端安装到本机 VS Code：
 
 ```bash
-code --install-extension vscode-extension/agent-diff-review-0.6.3.vsix
+code --install-extension vscode-extension/agent-diff-review-0.6.4.vsix
 ```
 
 也可以使用交付目录中的 `Install-Agent-Diff-Review-VSCode.command`。安装后重新加载 VS Code 窗口，在扩展页确认 **AGENT DIFF REVIEW / wfuing** 已启用。
@@ -86,7 +86,7 @@ VS Code 扩展支持编辑器顶部的“确认保存此文件 / 取消此文件
 
 在 `Agent Diff Review` 工具窗口中：
 
-- 工具窗口使用 IntelliJ 原生树状文件列表，类似 Git Changes：按目录分组、可展开折叠，只列文件，不展开行或变更块；行高随 IDE 字体自适应，不使用固定高度卡片。
+- 工具窗口使用 IntelliJ 原生树状文件列表，模拟自带 Git Changes：单链目录自动压缩为一行（如 `src/demo/`），分支目录保持正常层级；点击目录行或箭头即可折叠/展开。工具栏提供“折叠 / 展开”按钮，折叠状态在列表刷新、切换平铺/树状后仍保留。只列文件，不展开行或变更块；行高随 IDE 字体自适应，不使用固定高度卡片。
 - 点击工具栏“平铺 / 树状”可在平铺文件列表与目录树之间切换。目录树中文件行在窄窗口（< 540px）只显示纯文件名；达到 540px 后在同一行补充状态（新文件/已修改/已删除）、改动块数量与 `+N -M`。平铺模式窄窗口仍只显示纯文件名，宽窗口显示完整相对路径及状态/统计。
 - 单击选中文件后，顶部“确认此文件 / 取消此文件”只作用于该文件；双击或按 Enter 打开文件，右键菜单提供打开、并排对比、确认此文件、取消此文件。顶部还提供“确认保存全部 / 取消全部 / 设为基线 / 同步 Git / 刷新”。
 - 逐块“确认 / 撤回”在主编辑器中完成：每个连续变更块标为新增、删除或修改，按钮紧跟块内最后一行，只作用于整个块；启动与文件变化时自动刷新，不依赖手动点“刷新”。
@@ -121,7 +121,7 @@ VS Code 扩展支持编辑器顶部的“确认保存此文件 / 取消此文件
 | `HunkApplierTest` | 单块 Accept/Reject、逐块接受全部/拒绝全部后的等价性、新文件往返、换行变更 |
 | `ReviewSessionServiceTest` | 真实 IntelliJ VFS 文件、外部写入检测、按块接受+拒绝、整文件操作、新文件删除、被删文件恢复、重命名恢复、忽略构建目录、Git HEAD 回退、模拟重启后从本地 baseline 恢复待审改动 |
 | `EditorOverlayIntegrationTest` | 真实 IntelliJ `Editor` + `InlayModel` + `MarkupModel`：每块一个 block inlay、绿色行高亮与红色删除条、执行实际绘制代码、触发 Accept 后只移除该块、再触发 Reject 后真实文件精确回滚 |
-| `ReviewToolWindowPanelTest` | 在真实 IntelliJ 项目中构建审阅工作台：原生变量行高文件树、目录分组、窄/宽行渲染、平铺切换、选中文件确认/取消只作用于该文件、确认/取消后列表实时移除 |
+| `ReviewToolWindowPanelTest` | 在真实 IntelliJ 项目中构建审阅工作台：原生变量行高文件树、单链目录压缩为一行、折叠/展开与折叠状态保留、窄/宽行渲染、平铺切换、选中文件确认/取消只作用于该文件 |
 | VS Code `diff.test.ts` / `reviewSession.test.ts` | 15 项核心测试：空文件/CRLF/多 hunk、逐块接受拒绝、新文件删除、被删文件恢复、Git HEAD 首基线、持久 baseline 重启恢复、Git 同步（修改/删除/未跟踪/重命名）、checkpoint、忽略构建目录 |
 | VS Code 扩展宿主 `integration.ts` | 在 VS Code 1.141.0 中真实激活扩展：命令注册、`FileSystemWatcher` 检测外部写入、CodeLens 提供器返回 Accept/Reject、Accept 不改工作区、Reject 只回滚剩余 hunk |
 
@@ -132,7 +132,7 @@ VS Code 扩展支持编辑器顶部的“确认保存此文件 / 取消此文件
 - `./gradlew runIde` 隔离沙箱：插件成功加载，示例项目成功打开，无插件异常。未在真实桌面会话进行完整鼠标点选截图（自动化测试已覆盖编辑器 UI 操作路径）。
 - `npm --prefix vscode-extension test`：18/18 通过。
 - VS Code 扩展宿主测试：退出码 0，输出 `AGENT_DIFF_REVIEW_INTEGRATION_OK`。
-- `@vscode/vsce` 打包为 `agent-diff-review-0.6.3.vsix`；用 `code --install-extension` 安装到隔离扩展目录后可由 `--list-extensions` 识别为 `wfuing.agent-diff-review@0.6.3`。
+- `@vscode/vsce` 打包为 `agent-diff-review-0.6.4.vsix`；用 `code --install-extension` 安装到隔离扩展目录后可由 `--list-extensions` 识别为 `wfuing.agent-diff-review@0.6.4`。
 
 开发环境说明：当前构建脚本优先使用 macOS 上的 `/Applications/IntelliJ IDEA CE.app/Contents`；如果不存在本地 IDE，会从 JetBrains 仓库下载 `IC 2025.1`。构建链为 Gradle 9.0.0 + IntelliJ Platform Gradle Plugin 2.20.1，需要 JDK 17+（推荐使用 IDEA 自带的 JBR 21）。
 
