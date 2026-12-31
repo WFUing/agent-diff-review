@@ -1,0 +1,202 @@
+# AI Diff Review
+
+一个**不绑定具体 AI 编程工具**的 IntelliJ IDEA 插件：当 Codex、Claude Code、Aider 等外部工具修改了项目文件后，在编辑器里直接显示新增/删除/修改，并对**单个改动块（hunk）**、单个文件或全部文件选择 Accept（保留）或 Reject（还原）。
+
+> 当前是本地原型 `0.1.0`，已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 上完成自动化集成测试与 Plugin Verifier 校验；尚未发布到 JetBrains Marketplace。
+
+## 它解决什么问题
+
+外部 Coding Agent 通常直接写磁盘。IDE 只会在文件树里标记“已修改”，你仍然需要打开 Git diff 才能知道改了什么，也很难只保留其中一部分。
+
+AI Diff Review 的做法：
+
+- **零接入**：不要求 Agent 支持 MCP、Hooks 或特定协议，只看 IntelliJ VFS 看到的文件变化。
+- **就地审阅**：绿色高亮新增/修改行，红色块内联展示被删除的旧行，每个 hunk 自带 `Accept` / `Reject`。
+- **真正选择性保留**：Accept 只推进该块的 baseline、不改工作区；Reject 只把该块还原到 baseline。其余未处理的改动继续保留为待审阅状态。
+- **多入口**：右侧 `AI Diff Review` 工具窗口、底部状态栏、编辑器内联按钮、Tools 菜单和快捷键。
+- **本地处理**：没有网络请求、遥测或上传；源码快照只保存在本机 IDE 的项目缓存中。
+
+完整调研（JetBrains Marketplace 上已有的同类插件、CatPaw 的改动审阅交互）见 [docs/competitor-analysis.md](docs/competitor-analysis.md)。
+
+## 安装
+
+构建产物：
+
+```text
+dist/ai-diff-review-0.1.0.zip
+```
+
+在 IntelliJ IDEA 中打开 **Settings / Preferences → Plugins → ⚙ → Install Plugin from Disk…**，选择上面的 ZIP 并重启 IDE。
+
+版本范围：`since-build 251`，`until-build 251.*`（IntelliJ IDEA 2025.1.x）。更高版本尚未验证，因此没有放开安装范围。
+
+## 使用方式
+
+### 1. 建立 baseline（审阅基准）
+
+插件需要知道“改动前是什么”。有三种方式，可按项目选择：
+
+1. **打开文件时自动记录**：第一次打开文件时，先尝试用 Git `HEAD` 作为 baseline；没有 HEAD 的文件使用当前内容。因此，对已提交的 Git 文件，即使之前没打开过，首次打开也能看到未提交改动。
+2. **Sync Git Changes**：把当前所有未提交的 VCS 改动载入待审阅列表（baseline 为 VCS before-revision）。
+3. **Set Checkpoint**：把当前已知文件（已跟踪 baseline、待审阅文件、队列中的文件）此刻的磁盘内容标记为新的干净 baseline。它不会递归扫描整个项目里从未被见过的文件。
+
+想让未跟踪文件、非 Git 项目中的文件也能被可靠检测：在运行 Agent 前先打开这些文件一次，或先将它们加入 Git 并执行上面的同步/检查点操作。
+
+### 2. 让 Codex / Claude Code 修改代码
+
+在终端、桌面应用或任何地方运行 Agent，不需要给 Agent 安装任何东西。IDE 文件系统监听到外部写入后，约 350 ms 防抖计算 diff，随即将文件加入 `AI Diff Review`。右侧工具窗口未打开时，可以点击底部状态栏的 `AI Diff …` 汇总，或使用 **Tools → AI Diff Review**。
+
+### 3. 审阅与决策
+
+在编辑器中：
+
+- **绿色背景**：当前文件中新增或修改的行。
+- **红色删除块**：被删除/被替换掉的 baseline 旧行，显示在改动位置上方。
+- **`Accept`**：保留工作区现状，只把这一块改动吸收进 baseline。文件内容不会被重写。
+- **`Reject`**：把这一块恢复成 baseline 的内容。通过 IntelliJ 可撤销写命令写回真实文件，不会动其他已接受的块。
+
+边界行为：
+
+- 新文件逐块 Reject 到内容为空时，会删除该新文件，不留下空壳。
+- Reject 整个被删除的文件会重新创建它并恢复 baseline 内容。
+- 重命名按“旧路径删除 + 新路径新增”处理；分别 Reject 后可以回到旧文件名与原内容。
+- Ctrl/Cmd+Z 可以撤销由 Reject 写回造成的文档修改（由 IntelliJ 写命令提供）。
+
+在 `AI Diff Review` 工具窗口中：
+
+- 文件列表显示 `NEW` / `DELETED` 标记和 `+N -M` 行数。
+- `Accept File` / `Reject File` 处理选中文件；`Accept All` / `Reject All` 处理全部待审文件。
+- `Side-by-Side Diff` 打开 IntelliJ 原生左右对比（Baseline / Current）。
+- `Set Checkpoint` 重新建立 baseline；`Sync Git Changes` 重新读取未提交 VCS 改动；`Refresh` 立刻检查所有已跟踪文件。
+
+### 快捷键
+
+| 操作 | macOS | 其他平台 |
+| --- | --- | --- |
+| Accept 光标所在 hunk | `⌘⇧Y` | `Alt+Shift+Y` |
+| Reject 光标所在 hunk | `⌘⇧N` | `Alt+Shift+N` |
+| 下一个 hunk | `⌘⌥↓` | `Alt+Shift+↓` |
+| 上一个 hunk | `⌘⌥↑` | `Alt+Shift+↑` |
+
+`Accept/Reject Current Hunk` 只有光标确实位于某个 hunk 内时才可用，不会在光标位于无关位置时误接受最后一个 hunk。
+
+### 设置
+
+**Settings → Tools → AI Diff Review**：
+
+- 开启/关闭编辑器内联高亮与按钮；
+- 开启/关闭外部文件监听；
+- 首次见到受 Git 跟踪的文件时，是否用 Git HEAD 作为 baseline。
+
+## 已验证的行为
+
+本仓库包含 25 个自动化测试，全部通过：
+
+| 层次 | 覆盖内容 |
+| --- | --- |
+| `LineDiffEngineTest` | 空文件、新增/删除/替换、多 hunk、CRLF、无末尾换行、逐行 token 精确还原 |
+| `HunkApplierTest` | 单块 Accept/Reject、逐块接受全部/拒绝全部后的等价性、新文件往返、换行变更 |
+| `ReviewSessionServiceTest` | 真实 IntelliJ VFS 文件、外部写入检测、按块接受+拒绝、整文件操作、新文件删除、被删文件恢复、重命名恢复、忽略构建目录、Git HEAD 回退、模拟重启后从本地 baseline 恢复待审改动 |
+| `EditorOverlayIntegrationTest` | 真实 IntelliJ `Editor` + `InlayModel` + `MarkupModel`：每块一个 block inlay、绿色行高亮与红色删除条、执行实际绘制代码、触发 Accept 后只移除该块、再触发 Reject 后真实文件精确回滚 |
+
+校验结果：
+
+- `./gradlew test`：25/25 通过。
+- `./gradlew verifyPlugin`：针对 `IC-251.25410.129` 兼容，无 API/配置问题。
+- `./gradlew runIde` 隔离沙箱：插件成功加载，示例项目成功打开，无插件异常。未在真实桌面会话进行完整鼠标点选截图（自动化测试已覆盖编辑器 UI 操作路径）。
+
+开发环境说明：当前构建脚本优先使用 macOS 上的 `/Applications/IntelliJ IDEA CE.app/Contents`；如果不存在本地 IDE，会从 JetBrains 仓库下载 `IC 2025.1`。构建链为 Gradle 9.0.0 + IntelliJ Platform Gradle Plugin 2.20.1，需要 JDK 17+（推荐使用 IDEA 自带的 JBR 21）。
+
+```bash
+export JAVA_HOME="/Applications/IntelliJ IDEA CE.app/Contents/jbr/Contents/Home"
+./gradlew test
+./gradlew buildPlugin
+./gradlew verifyPlugin
+
+# 在隔离的 IDE 沙箱里加载插件，并打开任意示例项目
+./gradlew runIde --args="/path/to/demo-project"
+```
+
+或直接运行：
+
+```bash
+./scripts/build-and-verify.sh
+```
+
+在 Linux / Windows 上请把 `localIdeaPath` 指向本机 IntelliJ 安装目录，或删除该条件让 Gradle 下载对应平台 IDE：
+
+```bash
+./gradlew -PlocalIdeaPath="/path/to/idea" test buildPlugin
+```
+
+## 实现结构
+
+```text
+src/main/java/io/github/wfuing/aidiffreview/
+├── action/       Tools 菜单动作、快捷键与启用条件
+├── diff/         行级 diff（LCS）与仅针对单个 hunk 的 Accept/Reject 纯函数
+├── editor/       编辑器内联 Inlay 渲染与范围高亮
+├── model/        DiffHunk / FileReviewState / ChangeKind
+├── service/      VFS 监听、baseline、调度扫描、Git 同步、线程安全写回
+├── settings/     项目级配置与本地 baseline 持久化
+└── ui/           工具窗口、状态栏组件、原生并排 diff
+```
+
+数据流：
+
+```text
+外部 Agent 写盘
+      ↓
+IntelliJ VFS 事件 ──(350ms 防抖)──> ReviewSessionService
+                                         ├─ 读取磁盘内容
+                                         ├─ 与 baseline 做逐行 diff
+                                         ├─ 生成 FileReviewState + DiffHunk[]
+                                         └─ 通知监听者（切回 EDT）
+                                               ├─ EditorDiffDecorationManager（高亮 + inlay 按钮）
+                                               ├─ ReviewToolWindowPanel
+                                               └─ ReviewStatusBarWidget
+
+Accept(hunk)  → 只更新 baseline（不写文件）
+Reject(hunk)  → EDT 上的 WriteCommandAction 写回旧内容 → 重新计算 diff
+```
+
+设计要点：
+
+- **精确行模型**：每个行 token 自带换行符，空文件是 0 行；避免把新文件误算成“替换了一个空行”，也保证 CRLF、末尾换行差异可逆。
+- **线程边界**：diff 和文件读取可在线程池执行；所有 Swing 更新回到 EDT；所有文件写回都在 EDT 的 undoable write command 内。写失败时保留审阅状态并通过气泡报错。
+- **不吞并新改动**：`Accept File`/`Accept All` 只接受已经计算并展示给用户的 snapshot；如果 Agent 又写入了新内容，下一次扫描仍会把它作为新的待审改动，而不会静默吸收。
+- **本地持久化**：baseline 存在 IDEA 的项目缓存（`StoragePathMacros.CACHE_FILE`），不写入 VCS 可见的 `.idea/*.xml`。快照按路径保存为字符串，单条上限 1,000,000 字符；每个项目缓存中可能包含源码内容。
+- **线程安全**：Review 状态由服务锁保护；Settings 读写同步并返回副本，避免 VCS/缓存保存线程与 VFS 监听线程并发修改 Map。
+- **零网络**：代码不包含 HTTP 客户端、Socket 服务或遥测；唯一外部进程调用是本地 `git show HEAD:<path>` 作为 VCS API 的回退。
+
+## 已知限制与边界
+
+这是原型，不是 CatPaw / Review Hub 的完整替代品：
+
+1. **不能识别“是谁改的”**：插件只比较 baseline 与当前文件内容。人工修改、格式化工具或 Agent 的修改都会被跟踪；它不解析 Codex/Claude Code 会话。
+2. **只跟踪已经有 baseline 的文件**：自动监听不会递归扫描从未打开、从未同步过 Git、也从未做过 baseline 的未跟踪文件。对于第一次见到且没有 Git 历史的文件，会用当前内容作为 baseline。
+3. **不会阻止 Agent 的下一轮写入**：我们不是 Agent host，没有 CatPaw 那种“有未决改动时阻止新对话”的控制力。Agent 再次写入时，diff 会相对 baseline 重新计算；审阅中的中间状态不保证作为独立补丁保存。
+4. **容量与忽略规则**：只处理非二进制文件，单文件读取上限 2,000,000 字符；忽略 `.git/`、`.idea/`、`.gradle/`、`node_modules/`、`build/`、`target/`、`out/`、`dist/`、`__pycache__/`、`.kotlin/` 等目录。由于按路径包含关系匹配，项目里名为 `build`/`out` 的源码目录也会被忽略。
+5. **持久化上限**：超过 1,000,000 字符的 baseline 只在当前会话内存中保留，重启后不会恢复该文件的待审状态。
+6. **Git 首次基线会包含已有未提交工作**：对受 Git 跟踪的文件，首次打开时以 HEAD 为 baseline 是刻意设计；这些改动不一定全部来自 AI。
+7. **IDE 版本**：只在 macOS + IntelliJ IDEA CE 2025.1.1.1 实测；未在 Windows/Linux、其他 JetBrains IDE 或 2025.2+ 上验证。
+8. **尚未实现的能力**：多文件并排统一 diff、项目树角标、checkpoint 时间线/多级回滚、Agent MCP 反馈、树视图按文件展开 hunk、国际化。
+
+## 改过的默认骨架
+
+本目录最初已有一份能编译但未验证的骨架；这次补齐并修正了：
+
+- 命名空间全部从旧个人标识迁移为 `io.github.wfuing.aidiffreview` / `io.github.wfuing.ai-diff-review`；
+- diff token 化，修复空文件多算一行、CRLF 与无末尾换行；
+- 新文件逐块拒绝到空时删除文件、已删除文件整文件恢复、重命名按删+增正确回滚；
+- 重写写回逻辑：所有文件操作在 EDT 的写命令中同步完成，失败不丢状态并给出提示；
+- 首次打开使用 Git HEAD、启动时重扫持久 baseline、恢复重命名/删除/新增；
+- 修复 Git CLI 回退中 `redirectInput(DISCARD)` 抛异常导致 HEAD 读取永远失败的问题；
+- 工具栏状态同步、`NEW/DELETED` 标记、禁用对已删除文件的 Open File、更准确的文案；
+- 项目服务状态线程安全、baseline 移出 VCS 可见配置；
+- 升级到 Gradle 9 / IntelliJ Platform Gradle Plugin 2.20.1，修复 2025.1 运行沙箱缺失 `nio-fs` 启动参数的问题；
+- 新增 25 个自动化测试、Plugin Verifier 校验与完整文档。
+
+## 许可
+
+尚未选择开源许可证。发布到 GitHub 前请由仓库所有者决定并补充 `LICENSE`。

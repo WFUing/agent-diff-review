@@ -1,0 +1,120 @@
+<idea-plugin>
+    <id>io.github.wfuing.ai-diff-review</id>
+    <name>AI Diff Review</name>
+    <version>0.1.0</version>
+    <vendor url="https://github.com/wfuing">wfuing</vendor>
+
+    <description><![CDATA[
+        <p><b>AI Diff Review</b> — a zero-integration, agent-agnostic diff review layer for IntelliJ IDEA. Review file changes made by external coding agents (Codex, Claude Code, Aider, or any process that writes to your project) without installing hooks or an MCP server.</p>
+        <ul>
+            <li><b>Automatic detection without agent coupling</b>: VFS events plus per-file baselines; no hooks, MCP server, network calls, or agent-specific protocol.</li>
+            <li><b>Inline diff in the editor</b>: added/modified lines are highlighted green, deleted lines are shown as a red block inlay above the anchor line, and every hunk has Accept / Reject buttons.</li>
+            <li><b>Granular control</b>: accept or reject one hunk, one file, or all pending files; navigate hunks with keyboard shortcuts; inspect a native side-by-side diff before deciding.</li>
+            <li><b>Flexible baselines</b>: snapshot baseline, checkpoint, Git HEAD for first-seen tracked files, and Sync Git Changes for all uncommitted VCS changes.</li>
+            <li><b>Local only</b>: baselines stay in the IDE project cache; the plugin makes no network requests and uploads nothing.</li>
+        </ul>
+        <p><b>Scope:</b> the plugin detects differences from a baseline; it cannot reliably attribute a change to a particular agent and only tracks files that have a baseline (opened, checkpointed, or synchronized from Git).</p>
+    ]]></description>
+
+    <idea-version since-build="251" until-build="251.*"/>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lang</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <projectService serviceImplementation="io.github.wfuing.aidiffreview.settings.AiDiffReviewSettings"/>
+        <projectService serviceImplementation="io.github.wfuing.aidiffreview.service.ReviewSessionService"/>
+        <projectService serviceImplementation="io.github.wfuing.aidiffreview.editor.EditorDiffDecorationManager"/>
+
+        <postStartupActivity implementation="io.github.wfuing.aidiffreview.service.AiDiffReviewStartupActivity"/>
+
+        <toolWindow id="AI Diff Review"
+                    anchor="right"
+                    icon="/icons/aiDiffReview.svg"
+                    factoryClass="io.github.wfuing.aidiffreview.ui.ReviewToolWindowFactory"/>
+
+        <statusBarWidgetFactory id="AiDiffReviewStatusBar"
+                                implementation="io.github.wfuing.aidiffreview.ui.ReviewStatusBarWidgetFactory"/>
+
+        <projectConfigurable parentId="tools"
+                             id="io.github.wfuing.aidiffreview.settings"
+                             displayName="AI Diff Review"
+                             instance="io.github.wfuing.aidiffreview.settings.AiDiffReviewConfigurable"/>
+
+        <notificationGroup id="AI Diff Review" displayType="BALLOON"/>
+    </extensions>
+
+    <actions>
+        <group id="AiDiffReview.MainMenu" text="AI Diff Review" popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+
+            <action id="AiDiffReview.AcceptCurrentHunk"
+                    class="io.github.wfuing.aidiffreview.action.AcceptCurrentHunkAction"
+                    text="Accept Current Hunk"
+                    description="Accept the AI diff hunk at the caret">
+                <keyboard-shortcut keymap="$default" first-keystroke="alt shift Y"/>
+                <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta shift Y"/>
+            </action>
+
+            <action id="AiDiffReview.RejectCurrentHunk"
+                    class="io.github.wfuing.aidiffreview.action.RejectCurrentHunkAction"
+                    text="Reject Current Hunk"
+                    description="Revert the AI diff hunk at the caret back to baseline">
+                <keyboard-shortcut keymap="$default" first-keystroke="alt shift N"/>
+                <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta shift N"/>
+            </action>
+
+            <separator/>
+
+            <action id="AiDiffReview.PrevHunk"
+                    class="io.github.wfuing.aidiffreview.action.PrevHunkAction"
+                    text="Previous AI Diff Hunk"
+                    description="Jump to previous AI diff hunk in current file">
+                <keyboard-shortcut keymap="$default" first-keystroke="alt shift UP"/>
+                <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta alt UP"/>
+            </action>
+
+            <action id="AiDiffReview.NextHunk"
+                    class="io.github.wfuing.aidiffreview.action.NextHunkAction"
+                    text="Next AI Diff Hunk"
+                    description="Jump to next AI diff hunk in current file">
+                <keyboard-shortcut keymap="$default" first-keystroke="alt shift DOWN"/>
+                <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta alt DOWN"/>
+            </action>
+
+            <separator/>
+
+            <action id="AiDiffReview.AcceptFile"
+                    class="io.github.wfuing.aidiffreview.action.AcceptFileAction"
+                    text="Accept All Hunks in Current File"
+                    description="Accept all pending AI diff hunks in the current file"/>
+
+            <action id="AiDiffReview.RejectFile"
+                    class="io.github.wfuing.aidiffreview.action.RejectFileAction"
+                    text="Reject All Hunks in Current File"
+                    description="Revert the entire current file back to baseline"/>
+
+            <separator/>
+
+            <action id="AiDiffReview.OpenSideBySideDiff"
+                    class="io.github.wfuing.aidiffreview.action.OpenSideBySideDiffAction"
+                    text="Open Side-by-Side Diff"
+                    description="Open IntelliJ side-by-side diff viewer between baseline and current file"/>
+
+            <action id="AiDiffReview.SyncFromGit"
+                    class="io.github.wfuing.aidiffreview.action.SyncFromGitAction"
+                    text="Scan Uncommitted Changes (Git)"
+                    description="Scan all uncommitted Git changes into AI Diff Review"/>
+
+            <action id="AiDiffReview.CaptureCheckpoint"
+                    class="io.github.wfuing.aidiffreview.action.CaptureCheckpointAction"
+                    text="Set Checkpoint (Mark All Current as Baseline)"
+                    description="Accept current workspace state as clean baseline for next AI run"/>
+
+            <action id="AiDiffReview.ToggleReviewMode"
+                    class="io.github.wfuing.aidiffreview.action.ToggleReviewModeAction"
+                    text="Toggle Inline AI Diff Overlay"
+                    description="Enable or disable inline AI diff highlights and action buttons"/>
+        </group>
+    </actions>
+</idea-plugin>
