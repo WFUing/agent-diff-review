@@ -28,11 +28,11 @@ public final class DiffViewerUtil {
         DocumentContent right = factory.create(project, state.getCurrentContent(), fileType);
 
         SimpleDiffRequest request = new SimpleDiffRequest(
-                "AI Diff Review: " + state.getRelativePath(),
+                "Agent Diff Review: " + state.getRelativePath(),
                 left,
                 right,
-                "Baseline (before AI)",
-                "Current (after AI)"
+                "Baseline (before agent)",
+                "Current (after agent)"
         );
         DiffManager.getInstance().showDiff(project, request);
     }

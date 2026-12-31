@@ -13,7 +13,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Project-level settings and local baseline snapshots for AI Diff Review.
+ * Project-level settings and local baseline snapshots for Agent Diff Review.
  *
  * <p>Baselines can contain source code, so they are kept in IntelliJ's project cache rather than
  * in a VCS-visible project file. Nothing is uploaded anywhere. State is copied on read/write so

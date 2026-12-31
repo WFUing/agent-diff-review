@@ -26,12 +26,12 @@ public final class ToggleReviewModeAction extends AbstractReviewAction {
             manager.refreshAll();
         }
         String message = enabled
-                ? "Inline AI diff overlay enabled."
-                : "Inline AI diff overlay hidden. Pending changes are still available in the AI Diff Review tool window.";
+                ? "Inline Agent diff overlay enabled."
+                : "Inline Agent diff overlay hidden. Pending changes are still available in the Agent Diff Review tool window.";
         try {
             NotificationGroupManager.getInstance()
-                    .getNotificationGroup("AI Diff Review")
-                    .createNotification("AI Diff Review", message, NotificationType.INFORMATION)
+                    .getNotificationGroup("Agent Diff Review")
+                    .createNotification("Agent Diff Review", message, NotificationType.INFORMATION)
                     .notify(project);
         } catch (Throwable ignored) {
             // Notification is optional.

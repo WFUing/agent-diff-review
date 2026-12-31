@@ -2,6 +2,8 @@
 
 调研日期：2026-12-31。数据来源：JetBrains Marketplace 搜索/插件详情 API（`plugins.jetbrains.com/api/searchPlugins`、`/api/plugins/{id}`），以及本机 CatPaw 桌面应用安装包（`/Applications/CatPaw.app`，version 1.101.0，commit `e3d1663`）的静态检查。下载量是调研时的快照，会持续变化。
 
+> **命名更新（0.1.1）**：发布准备阶段在 Marketplace 搜索到已有同名插件 `AI Diff Review`（id `29112`，插件 ID `com.contenta.ai.analysis`，调研时 311 次下载）。它不是本项目；为避免搜索混淆并结合工具无关的定位，本项目的显示名称已改为 **Agent Diff Review**。GitHub 仓库地址仍为 `WFUing/ai-diff-review`，内部插件 ID 仍为 `io.github.wfuing.ai-diff-review`。
+
 ## 1. 结论先行
 
 **“AI 写完代码后展示 diff 并允许接受/拒绝”已经有现成插件，不是空白品类。** 但现有方案大致分为三类，各有取舍：
@@ -16,6 +18,7 @@
 
 | 插件 | 厂商 / 插件 ID | 调研时下载量 | 与需求的匹配 | 与本原型的差异 |
 | --- | --- | ---: | --- | --- |
+| AI Diff Review | Contenta，`com.contenta.ai.analysis`（id `29112`） | 311 | 名称与本项目旧显示名称相同；Marketplace 中已存在 | **不是本项目**。因为同名会造成搜索混淆，本项目在 0.1.1 改名为 Agent Diff Review |
 | Claude Code [Beta] | Anthropic，`com.anthropic.code.plugin` | 6,685,427 | Claude Code 官方 IDE 集成；官方描述包含在 IDE diff viewer 中查看 diff 以审阅和修改 proposed changes | 主要服务 Claude Code 自己的变更提交协议与 IDE 集成；不是通用外部写入监听器，没有宣称逐 hunk 内联 Accept/Reject |
 | CC GUI (Claude, Codex and More) | codemossai，`com.github.idea-claude-code-gui` | 1,594,643 | 多引擎 GUI，含代码 DIFF、文件导航、对话回退 | 是一个完整的 Agent 聊天/管理 GUI；审阅功能依附于它自己的会话，不是零接入工具无关的审阅层 |
 | OpenCode UI | laizhou，`ai.opencode.ide.jetbrains` | 104,302 | 原生多文件 diff viewer；Accept 会 stage（`git add`），Reject 恢复原内容，自动快照 | 绑定 OpenCode server / IDE 集成；Accept 的语义是 Git stage，而本插件是推进本地 baseline，不改索引 |

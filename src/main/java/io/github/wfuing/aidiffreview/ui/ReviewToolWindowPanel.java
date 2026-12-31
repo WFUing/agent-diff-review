@@ -40,7 +40,7 @@ import java.awt.event.MouseEvent;
 import java.util.List;
 
 /**
- * Tool window panel showing all pending AI-changed files with stats and batch actions.
+ * Tool window panel showing all pending Agent-changed files with stats and batch actions.
  */
 public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private final Project project;
@@ -95,7 +95,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         rejectAllButton.addActionListener(e -> {
             if (service != null) service.rejectAll();
         });
-        checkpointButton.setToolTipText("Mark all current files as the clean baseline for the next AI run");
+        checkpointButton.setToolTipText("Mark all current files as the clean baseline for the next agent run");
         checkpointButton.addActionListener(e -> {
             if (service != null) service.captureCheckpoint();
         });

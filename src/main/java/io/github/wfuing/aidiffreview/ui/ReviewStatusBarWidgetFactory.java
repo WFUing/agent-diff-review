@@ -6,7 +6,7 @@ import com.intellij.openapi.wm.StatusBarWidgetFactory;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Registers the AI Diff Review status bar widget.
+ * Registers the Agent Diff Review status bar widget.
  */
 public final class ReviewStatusBarWidgetFactory implements StatusBarWidgetFactory {
     public static final String ID = "AiDiffReviewStatusBar";
@@ -18,7 +18,7 @@ public final class ReviewStatusBarWidgetFactory implements StatusBarWidgetFactor
 
     @Override
     public @NotNull String getDisplayName() {
-        return "AI Diff Review";
+        return "Agent Diff Review";
     }
 
     @Override

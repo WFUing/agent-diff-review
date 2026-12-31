@@ -1,1 +1,1 @@
-rootProject.name = "ai-diff-review"
+rootProject.name = "agent-diff-review"

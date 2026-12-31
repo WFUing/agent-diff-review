@@ -1,29 +1,31 @@
-# AI Diff Review
+# Agent Diff Review
 
 一个**不绑定具体 AI 编程工具**的 IntelliJ IDEA 插件：当 Codex、Claude Code、Aider 等外部工具修改了项目文件后，在编辑器里直接显示新增/删除/修改，并对**单个改动块（hunk）**、单个文件或全部文件选择 Accept（保留）或 Reject（还原）。
 
-> 当前是本地原型 `0.1.0`，已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 上完成自动化集成测试与 Plugin Verifier 校验；尚未发布到 JetBrains Marketplace。
+> 当前是本地原型 `0.1.1`（显示名称由 `AI Diff Review` 更名为 `Agent Diff Review`），已在 macOS 的 IntelliJ IDEA CE 2025.1.1.1 上完成自动化集成测试与 Plugin Verifier 校验；尚未发布到 JetBrains Marketplace。
+
+插件内部 ID 保持 `io.github.wfuing.ai-diff-review` 不变，以便已安装 0.1.0 的本机版本直接覆盖升级；用户可见的名称、工具窗口、设置页、通知、状态栏、内联标签和构建产物均已使用 `Agent Diff Review` / `agent-diff-review`。
 
 ## 它解决什么问题
 
 外部 Coding Agent 通常直接写磁盘。IDE 只会在文件树里标记“已修改”，你仍然需要打开 Git diff 才能知道改了什么，也很难只保留其中一部分。
 
-AI Diff Review 的做法：
+Agent Diff Review 的做法：
 
 - **零接入**：不要求 Agent 支持 MCP、Hooks 或特定协议，只看 IntelliJ VFS 看到的文件变化。
 - **就地审阅**：绿色高亮新增/修改行，红色块内联展示被删除的旧行，每个 hunk 自带 `Accept` / `Reject`。
 - **真正选择性保留**：Accept 只推进该块的 baseline、不改工作区；Reject 只把该块还原到 baseline。其余未处理的改动继续保留为待审阅状态。
-- **多入口**：右侧 `AI Diff Review` 工具窗口、底部状态栏、编辑器内联按钮、Tools 菜单和快捷键。
+- **多入口**：右侧 `Agent Diff Review` 工具窗口、底部状态栏、编辑器内联按钮、Tools 菜单和快捷键。
 - **本地处理**：没有网络请求、遥测或上传；源码快照只保存在本机 IDE 的项目缓存中。
 
 完整调研（JetBrains Marketplace 上已有的同类插件、CatPaw 的改动审阅交互）见 [docs/competitor-analysis.md](docs/competitor-analysis.md)。
 
 ## 安装
 
-构建产物：
+构建产物（运行 `./gradlew buildPlugin` 后生成）：
 
 ```text
-dist/ai-diff-review-0.1.0.zip
+dist/agent-diff-review-0.1.1.zip
 ```
 
 在 IntelliJ IDEA 中打开 **Settings / Preferences → Plugins → ⚙ → Install Plugin from Disk…**，选择上面的 ZIP 并重启 IDE。
@@ -44,7 +46,7 @@ dist/ai-diff-review-0.1.0.zip
 
 ### 2. 让 Codex / Claude Code 修改代码
 
-在终端、桌面应用或任何地方运行 Agent，不需要给 Agent 安装任何东西。IDE 文件系统监听到外部写入后，约 350 ms 防抖计算 diff，随即将文件加入 `AI Diff Review`。右侧工具窗口未打开时，可以点击底部状态栏的 `AI Diff …` 汇总，或使用 **Tools → AI Diff Review**。
+在终端、桌面应用或任何地方运行 Agent，不需要给 Agent 安装任何东西。IDE 文件系统监听到外部写入后，约 350 ms 防抖计算 diff，随即将文件加入 `Agent Diff Review`。右侧工具窗口未打开时，可以点击底部状态栏的 `Agent Diff …` 汇总，或使用 **Tools → Agent Diff Review**。
 
 ### 3. 审阅与决策
 
@@ -62,7 +64,7 @@ dist/ai-diff-review-0.1.0.zip
 - 重命名按“旧路径删除 + 新路径新增”处理；分别 Reject 后可以回到旧文件名与原内容。
 - Ctrl/Cmd+Z 可以撤销由 Reject 写回造成的文档修改（由 IntelliJ 写命令提供）。
 
-在 `AI Diff Review` 工具窗口中：
+在 `Agent Diff Review` 工具窗口中：
 
 - 文件列表显示 `NEW` / `DELETED` 标记和 `+N -M` 行数。
 - `Accept File` / `Reject File` 处理选中文件；`Accept All` / `Reject All` 处理全部待审文件。
@@ -82,7 +84,7 @@ dist/ai-diff-review-0.1.0.zip
 
 ### 设置
 
-**Settings → Tools → AI Diff Review**：
+**Settings → Tools → Agent Diff Review**：
 
 - 开启/关闭编辑器内联高亮与按钮；
 - 开启/关闭外部文件监听；

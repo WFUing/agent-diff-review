@@ -35,7 +35,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Renders inline AI diff overlays inside text editors:
+ * Renders inline Agent diff overlays inside text editors:
  *  - green range highlight for added/modified lines
  *  - block inlays showing deleted lines and per-hunk Accept/Reject buttons
  *  - error stripes in the editor scrollbar
@@ -277,7 +277,7 @@ public class EditorDiffDecorationManager implements Disposable {
                             HighlighterTargetArea.LINES_IN_RANGE
                     );
                     highlighter.setErrorStripeMarkColor(HunkInlayRenderer.ADDED_STRIPE);
-                    highlighter.setErrorStripeTooltip("AI added/modified " + hunk.getAddedCount() + " line(s)");
+                    highlighter.setErrorStripeTooltip("Agent added/modified " + hunk.getAddedCount() + " line(s)");
                     overlay.highlighters.add(highlighter);
                 }
             }
@@ -298,7 +298,7 @@ public class EditorDiffDecorationManager implements Disposable {
                 );
                 stripe.setErrorStripeMarkColor(HunkInlayRenderer.DELETED_STRIPE);
                 stripe.setThinErrorStripeMark(true);
-                stripe.setErrorStripeTooltip("AI deleted " + hunk.getDeletedCount() + " line(s)");
+                stripe.setErrorStripeTooltip("Agent deleted " + hunk.getDeletedCount() + " line(s)");
                 overlay.highlighters.add(stripe);
             }
         }

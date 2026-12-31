@@ -19,10 +19,10 @@ import java.awt.RenderingHints;
 import java.awt.geom.Rectangle2D;
 
 /**
- * Inline block renderer for a single AI diff hunk.
+ * Inline block renderer for a single Agent diff hunk.
  *
  * Layout (top to bottom):
- *  - action bar: "AI Change +N -M" label with clickable [Accept] / [Reject] buttons
+ *  - action bar: "Agent Change +N -M" label with clickable [Accept] / [Reject] buttons
  *  - deleted lines block (red background, "- " prefix) when the hunk removes/replaces lines
  */
 public final class HunkInlayRenderer implements EditorCustomElementRenderer {
@@ -147,7 +147,7 @@ public final class HunkInlayRenderer implements EditorCustomElementRenderer {
             g.drawLine(x, y, x + width, y);
             g.drawLine(x, y + barH - 1, x + width, y + barH - 1);
 
-            String label = "AI Change  +" + hunk.getAddedCount() + "  -" + hunk.getDeletedCount()
+            String label = "Agent Change  +" + hunk.getAddedCount() + "  -" + hunk.getDeletedCount()
                     + (totalHunks > 1 ? "  (" + (hunk.getIndex() + 1) + "/" + totalHunks + ")" : "");
             g.setFont(uiFont);
             FontMetrics labelFm = g.getFontMetrics();

@@ -133,7 +133,7 @@ public class ReviewSessionService implements Disposable {
                 try {
                     listener.run();
                 } catch (Throwable error) {
-                    LOG.warn("AI Diff Review listener failed", error);
+                    LOG.warn("Agent Diff Review listener failed", error);
                 }
             }
         };
@@ -803,7 +803,7 @@ public class ReviewSessionService implements Disposable {
                 }
             });
         } catch (Throwable error) {
-            LOG.warn("AI Diff Review could not read VCS changes", error);
+            LOG.warn("Agent Diff Review could not read VCS changes", error);
             changes.clear();
         }
 
@@ -882,7 +882,7 @@ public class ReviewSessionService implements Disposable {
                     changed |= updateStateLocked(path, newState);
                 }
             } catch (Throwable error) {
-                LOG.warn("AI Diff Review skipped an unreadable VCS change", error);
+                LOG.warn("Agent Diff Review skipped an unreadable VCS change", error);
             }
         }
         if (changed) {
@@ -928,7 +928,7 @@ public class ReviewSessionService implements Disposable {
             }
             boolean[] ok = {false};
             try {
-                WriteCommandAction.runWriteCommandAction(project, "AI Diff Review: Reject Changes", null, () -> {
+                WriteCommandAction.runWriteCommandAction(project, "Agent Diff Review: Reject Changes", null, () -> {
                     if (!file.isValid()) {
                         return;
                     }
@@ -965,7 +965,7 @@ public class ReviewSessionService implements Disposable {
             }
             boolean[] ok = {false};
             try {
-                WriteCommandAction.runWriteCommandAction(project, "AI Diff Review: Reject New File", null, () -> {
+                WriteCommandAction.runWriteCommandAction(project, "Agent Diff Review: Reject New File", null, () -> {
                     try {
                         if (!file.isValid()) {
                             ok[0] = true;
@@ -999,7 +999,7 @@ public class ReviewSessionService implements Disposable {
             }
             boolean[] ok = {false};
             try {
-                WriteCommandAction.runWriteCommandAction(project, "AI Diff Review: Restore Deleted File", null, () -> {
+                WriteCommandAction.runWriteCommandAction(project, "Agent Diff Review: Restore Deleted File", null, () -> {
                     try {
                         VirtualFile parentVf = VfsUtil.createDirectoryIfMissing(parent.getAbsolutePath());
                         if (parentVf == null) {
@@ -1034,23 +1034,23 @@ public class ReviewSessionService implements Disposable {
                     ModalityState.defaultModalityState()
             );
         } catch (Throwable error) {
-            LOG.warn("AI Diff Review could not run a file operation on the EDT", error);
+            LOG.warn("Agent Diff Review could not run a file operation on the EDT", error);
             result[0] = false;
         }
         return result[0];
     }
 
     private void reportWriteFailure(String action, String path, Throwable error) {
-        LOG.warn("AI Diff Review failed to " + action + " " + path, error);
+        LOG.warn("Agent Diff Review failed to " + action + " " + path, error);
         Runnable notifier = () -> {
             if (disposed || project.isDisposed()) {
                 return;
             }
             try {
                 NotificationGroupManager.getInstance()
-                        .getNotificationGroup("AI Diff Review")
+                        .getNotificationGroup("Agent Diff Review")
                         .createNotification(
-                                "AI Diff Review",
+                                "Agent Diff Review",
                                 "Could not " + action + " " + relativize(path)
                                         + ". The file may be read-only or changed by another process. No review state was discarded.",
                                 NotificationType.ERROR
@@ -1092,7 +1092,7 @@ public class ReviewSessionService implements Disposable {
                 return new String(file.contentsToByteArray(), file.getCharset());
             });
         } catch (Throwable error) {
-            LOG.debug("AI Diff Review could not read " + file.getPath(), error);
+            LOG.debug("Agent Diff Review could not read " + file.getPath(), error);
             return null;
         }
     }

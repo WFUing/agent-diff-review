@@ -9,7 +9,7 @@ import com.intellij.ui.content.ContentFactory;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Factory for the "AI Diff Review" tool window.
+ * Factory for the "Agent Diff Review" tool window.
  */
 public final class ReviewToolWindowFactory implements ToolWindowFactory, DumbAware {
     @Override

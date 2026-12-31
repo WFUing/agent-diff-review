@@ -17,7 +17,7 @@ import java.awt.event.MouseEvent;
 import java.util.List;
 
 /**
- * Status bar summary: "AI Diff: N files (+X -Y)". Clicking opens the review tool window.
+ * Status bar summary: "Agent Diff: N files (+X -Y)". Clicking opens the review tool window.
  */
 public final class ReviewStatusBarWidget implements StatusBarWidget, StatusBarWidget.TextPresentation {
     private final Project project;
@@ -72,7 +72,7 @@ public final class ReviewStatusBarWidget implements StatusBarWidget, StatusBarWi
             added += state.getTotalAddedLines();
             deleted += state.getTotalDeletedLines();
         }
-        return "AI Diff: " + states.size() + " files (+" + added + " -" + deleted + ")";
+        return "Agent Diff: " + states.size() + " files (+" + added + " -" + deleted + ")";
     }
 
     @Override
@@ -82,7 +82,7 @@ public final class ReviewStatusBarWidget implements StatusBarWidget, StatusBarWi
 
     @Override
     public @Nullable String getTooltipText() {
-        return "Pending AI code changes. Click to open AI Diff Review.";
+        return "Pending agent code changes. Click to open Agent Diff Review.";
     }
 
     @Override
@@ -94,7 +94,7 @@ public final class ReviewStatusBarWidget implements StatusBarWidget, StatusBarWi
         if (project.isDisposed()) {
             return;
         }
-        ToolWindow toolWindow = ToolWindowManager.getInstance(project).getToolWindow("AI Diff Review");
+        ToolWindow toolWindow = ToolWindowManager.getInstance(project).getToolWindow("Agent Diff Review");
         if (toolWindow != null) {
             toolWindow.show();
         }

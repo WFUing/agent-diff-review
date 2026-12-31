@@ -1,11 +1,11 @@
 <idea-plugin>
     <id>io.github.wfuing.ai-diff-review</id>
-    <name>AI Diff Review</name>
-    <version>0.1.0</version>
+    <name>Agent Diff Review</name>
+    <version>0.1.1</version>
     <vendor url="https://github.com/wfuing">wfuing</vendor>
 
     <description><![CDATA[
-        <p><b>AI Diff Review</b> — a zero-integration, agent-agnostic diff review layer for IntelliJ IDEA. Review file changes made by external coding agents (Codex, Claude Code, Aider, or any process that writes to your project) without installing hooks or an MCP server.</p>
+        <p><b>Agent Diff Review</b> — a zero-integration, agent-agnostic diff review layer for IntelliJ IDEA. Review file changes made by external coding agents (Codex, Claude Code, Aider, or any process that writes to your project) without installing hooks or an MCP server.</p>
         <ul>
             <li><b>Automatic detection without agent coupling</b>: VFS events plus per-file baselines; no hooks, MCP server, network calls, or agent-specific protocol.</li>
             <li><b>Inline diff in the editor</b>: added/modified lines are highlighted green, deleted lines are shown as a red block inlay above the anchor line, and every hunk has Accept / Reject buttons.</li>
@@ -28,7 +28,7 @@
 
         <postStartupActivity implementation="io.github.wfuing.aidiffreview.service.AiDiffReviewStartupActivity"/>
 
-        <toolWindow id="AI Diff Review"
+        <toolWindow id="Agent Diff Review"
                     anchor="right"
                     icon="/icons/aiDiffReview.svg"
                     factoryClass="io.github.wfuing.aidiffreview.ui.ReviewToolWindowFactory"/>
@@ -38,20 +38,20 @@
 
         <projectConfigurable parentId="tools"
                              id="io.github.wfuing.aidiffreview.settings"
-                             displayName="AI Diff Review"
+                             displayName="Agent Diff Review"
                              instance="io.github.wfuing.aidiffreview.settings.AiDiffReviewConfigurable"/>
 
-        <notificationGroup id="AI Diff Review" displayType="BALLOON"/>
+        <notificationGroup id="Agent Diff Review" displayType="BALLOON"/>
     </extensions>
 
     <actions>
-        <group id="AiDiffReview.MainMenu" text="AI Diff Review" popup="true">
+        <group id="AiDiffReview.MainMenu" text="Agent Diff Review" popup="true">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
 
             <action id="AiDiffReview.AcceptCurrentHunk"
                     class="io.github.wfuing.aidiffreview.action.AcceptCurrentHunkAction"
                     text="Accept Current Hunk"
-                    description="Accept the AI diff hunk at the caret">
+                    description="Accept the agent diff hunk at the caret">
                 <keyboard-shortcut keymap="$default" first-keystroke="alt shift Y"/>
                 <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta shift Y"/>
             </action>
@@ -59,7 +59,7 @@
             <action id="AiDiffReview.RejectCurrentHunk"
                     class="io.github.wfuing.aidiffreview.action.RejectCurrentHunkAction"
                     text="Reject Current Hunk"
-                    description="Revert the AI diff hunk at the caret back to baseline">
+                    description="Revert the agent diff hunk at the caret back to baseline">
                 <keyboard-shortcut keymap="$default" first-keystroke="alt shift N"/>
                 <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta shift N"/>
             </action>
@@ -68,16 +68,16 @@
 
             <action id="AiDiffReview.PrevHunk"
                     class="io.github.wfuing.aidiffreview.action.PrevHunkAction"
-                    text="Previous AI Diff Hunk"
-                    description="Jump to previous AI diff hunk in current file">
+                    text="Previous Agent Diff Hunk"
+                    description="Jump to previous agent diff hunk in current file">
                 <keyboard-shortcut keymap="$default" first-keystroke="alt shift UP"/>
                 <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta alt UP"/>
             </action>
 
             <action id="AiDiffReview.NextHunk"
                     class="io.github.wfuing.aidiffreview.action.NextHunkAction"
-                    text="Next AI Diff Hunk"
-                    description="Jump to next AI diff hunk in current file">
+                    text="Next Agent Diff Hunk"
+                    description="Jump to next agent diff hunk in current file">
                 <keyboard-shortcut keymap="$default" first-keystroke="alt shift DOWN"/>
                 <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta alt DOWN"/>
             </action>
@@ -87,7 +87,7 @@
             <action id="AiDiffReview.AcceptFile"
                     class="io.github.wfuing.aidiffreview.action.AcceptFileAction"
                     text="Accept All Hunks in Current File"
-                    description="Accept all pending AI diff hunks in the current file"/>
+                    description="Accept all pending agent diff hunks in the current file"/>
 
             <action id="AiDiffReview.RejectFile"
                     class="io.github.wfuing.aidiffreview.action.RejectFileAction"
@@ -104,17 +104,17 @@
             <action id="AiDiffReview.SyncFromGit"
                     class="io.github.wfuing.aidiffreview.action.SyncFromGitAction"
                     text="Scan Uncommitted Changes (Git)"
-                    description="Scan all uncommitted Git changes into AI Diff Review"/>
+                    description="Scan all uncommitted Git changes into Agent Diff Review"/>
 
             <action id="AiDiffReview.CaptureCheckpoint"
                     class="io.github.wfuing.aidiffreview.action.CaptureCheckpointAction"
                     text="Set Checkpoint (Mark All Current as Baseline)"
-                    description="Accept current workspace state as clean baseline for next AI run"/>
+                    description="Accept current workspace state as clean baseline for next agent run"/>
 
             <action id="AiDiffReview.ToggleReviewMode"
                     class="io.github.wfuing.aidiffreview.action.ToggleReviewModeAction"
-                    text="Toggle Inline AI Diff Overlay"
-                    description="Enable or disable inline AI diff highlights and action buttons"/>
+                    text="Toggle Inline Agent Diff Overlay"
+                    description="Enable or disable inline agent diff highlights and action buttons"/>
         </group>
     </actions>
 </idea-plugin>

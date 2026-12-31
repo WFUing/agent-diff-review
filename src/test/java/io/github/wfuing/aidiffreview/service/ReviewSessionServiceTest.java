@@ -180,7 +180,7 @@ public class ReviewSessionServiceTest extends BasePlatformTestCase {
             VirtualFile file = createFile("Tracked.java", "class Tracked { int value = 1; }\n");
             runGit("init");
             runGit("config", "user.email", "ai-diff-review-test@example.invalid");
-            runGit("config", "user.name", "AI Diff Review Test");
+            runGit("config", "user.name", "Agent Diff Review Test");
             runGit("add", "Tracked.java");
             runGit("commit", "-m", "initial");
 

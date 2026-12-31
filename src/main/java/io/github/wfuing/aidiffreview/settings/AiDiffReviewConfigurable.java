@@ -11,7 +11,7 @@ import javax.swing.JComponent;
 import javax.swing.JPanel;
 
 /**
- * Settings UI under Tools -> AI Diff Review.
+ * Settings UI under Tools -> Agent Diff Review.
  */
 public final class AiDiffReviewConfigurable implements Configurable {
     private final Project project;
@@ -27,12 +27,12 @@ public final class AiDiffReviewConfigurable implements Configurable {
 
     @Override
     public @Nls(capitalization = Nls.Capitalization.Title) String getDisplayName() {
-        return "AI Diff Review";
+        return "Agent Diff Review";
     }
 
     @Override
     public @Nullable JComponent createComponent() {
-        inlineOverlayCheckBox = new JBCheckBox("Enable inline AI diff overlay (highlight + Accept/Reject buttons)");
+        inlineOverlayCheckBox = new JBCheckBox("Enable inline Agent diff overlay (highlight + Accept/Reject buttons)");
         watchExternalCheckBox = new JBCheckBox("Watch external file changes (Codex, Claude Code, etc.)");
         gitBaselineCheckBox = new JBCheckBox("Use Git HEAD as the first baseline for tracked files");
 
