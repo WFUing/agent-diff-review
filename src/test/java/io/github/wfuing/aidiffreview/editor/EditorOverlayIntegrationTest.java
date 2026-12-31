@@ -9,6 +9,7 @@ import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.testFramework.PlatformTestUtil;
 import io.github.wfuing.aidiffreview.model.DiffHunk;
 import io.github.wfuing.aidiffreview.model.FileReviewState;
 import io.github.wfuing.aidiffreview.service.ReviewSessionService;
@@ -23,6 +24,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Exercises the real IntelliJ editor integration: document, inlay model, markup model and
@@ -37,10 +39,8 @@ public class EditorOverlayIntegrationTest extends BasePlatformTestCase {
     protected void setUp() throws Exception {
         super.setUp();
         service = ReviewSessionService.getInstance(getProject());
-        decorations = EditorDiffDecorationManager.getInstance(getProject());
         root = LocalFileSystem.getInstance().findFileByPath(getProject().getBasePath());
         assertNotNull(service);
-        assertNotNull(decorations);
         assertNotNull(root);
     }
 
@@ -56,6 +56,8 @@ public class EditorOverlayIntegrationTest extends BasePlatformTestCase {
     }
 
     public void testEditorShowsInlineDiffPaintsActionsAndAppliesHunkDecisions() throws Exception {
+        decorations = EditorDiffDecorationManager.getInstance(getProject());
+        assertNotNull(decorations);
         String original = "line-1\nline-2\nline-3\nline-4\nline-5\n";
         String modified = "line-1\nCHANGED-2\nline-3\nCHANGED-4\nline-5\n";
         VirtualFile file = createFile("OverlayDemo.java", original);
@@ -84,10 +86,10 @@ public class EditorOverlayIntegrationTest extends BasePlatformTestCase {
         List<Inlay<?>> inlineActionInlays = new ArrayList<>(
                 editor.getInlayModel().getAfterLineEndElementsInRange(0, editor.getDocument().getTextLength())
         );
-        assertEquals("each changed line gets its own inline Confirm/Revert action", 2, inlineActionInlays.size());
+        assertEquals("each changed block gets its own inline Confirm/Revert action", 2, inlineActionInlays.size());
         for (Inlay<?> inlay : inlineActionInlays) {
             assertTrue(inlay.isValid());
-            assertTrue("inline actions must be rendered directly after the changed line",
+            assertTrue("inline actions must be rendered directly after the block's last line",
                     inlay.getRenderer() instanceof LineInlineActionRenderer);
         }
 
@@ -189,13 +191,79 @@ public class EditorOverlayIntegrationTest extends BasePlatformTestCase {
                 "line-1\nCHANGED-2\nline-3\nline-4\nline-5\n", readText(file));
     }
 
+    /**
+     * Regression for the real IDE startup path: the decoration manager is a lazy project
+     * service, so merely registering endpoints in plugin.xml does not create it. Startup must
+     * instantiate it and existing editors must receive inline block actions without Refresh.
+     */
+    public void testStartupAutomaticallyDecoratesEditorWithoutManualRefresh() throws Exception {
+        String original = "line-1\nline-2\nline-3\n";
+        String modified = "line-1\nCHANGED-2\nline-3\n";
+        VirtualFile file = createFile("StartupOverlayDemo.java", original);
+        myFixture.openFileInEditor(file);
+        Editor editor = myFixture.getEditor();
+        String path = file.getPath();
+        service.captureBaselineForContent(path, original);
+
+        writeFile(file, modified);
+        service.markFileChanged(path);
+        service.flushPendingChanges();
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+
+        List<Inlay<?>> actions = new ArrayList<>(
+                editor.getInlayModel().getAfterLineEndElementsInRange(
+                        0, editor.getDocument().getTextLength()));
+        assertEquals("startup must decorate the already-open changed block automatically", 1, actions.size());
+        assertTrue(actions.get(0).getRenderer() instanceof LineInlineActionRenderer);
+        assertEquals("startup decoration must not modify the editor document", modified, editor.getDocument().getText());
+    }
+
+    public void testMultiLineBlockGetsSingleActionAfterItsLastLine() throws Exception {
+        decorations = EditorDiffDecorationManager.getInstance(getProject());
+        String original = "line-1\nline-2\nline-3\nline-4\nline-5\n";
+        String modified = "line-1\nCHANGED-2\nCHANGED-3\nline-4\nline-5\n";
+        VirtualFile file = createFile("BlockEndActionDemo.java", original);
+        myFixture.openFileInEditor(file);
+        Editor editor = myFixture.getEditor();
+        String path = file.getPath();
+        service.captureBaselineForContent(path, original);
+        // Simulate the real external-agent path: the file is written on disk, then the review
+        // session is flushed synchronously instead of waiting for its debounce alarm.
+        writeFile(file, modified);
+        service.markFileChanged(path);
+        service.flushPendingChanges();
+        decorations.refreshEditor(editor);
+
+        FileReviewState state = service.getStateForPath(path);
+        assertNotNull(state);
+        assertEquals("adjacent changed lines must stay one contiguous block", 1, state.getHunks().size());
+        DiffHunk block = state.getHunks().get(0);
+        assertEquals(block.toString(), DiffHunk.Type.REPLACE, block.getType());
+        assertEquals(2, state.getHunks().get(0).getAddedCount());
+        assertEquals(2, state.getHunks().get(0).getDeletedCount());
+
+        List<Inlay<?>> actions = new ArrayList<>(
+                editor.getInlayModel().getAfterLineEndElementsInRange(
+                        0, editor.getDocument().getTextLength()));
+        assertEquals("the whole block must expose exactly one action pair", 1, actions.size());
+        assertEquals("buttons must sit after the last changed line (zero-based line 2)",
+                2, editor.getDocument().getLineNumber(actions.get(0).getOffset()));
+        assertTrue(actions.get(0).getRenderer() instanceof LineInlineActionRenderer);
+    }
+
     private VirtualFile createFile(String name, String content) {
+        // The test project directory (and the plugin's persisted baselines) can be reused
+        // between runs. A unique name keeps each test's baseline isolated from earlier runs.
+        String uniqueName = name.endsWith(".java")
+                ? name.substring(0, name.length() - ".java".length()) + "-" + UUID.randomUUID() + ".java"
+                : name + "-" + UUID.randomUUID();
+        String finalName = uniqueName;
         VirtualFile[] holder = new VirtualFile[1];
         ApplicationManager.getApplication().runWriteAction(() -> {
             try {
-                VirtualFile child = root.findChild(name);
+                VirtualFile child = root.findChild(finalName);
                 if (child == null) {
-                    child = root.createChildData(this, name);
+                    child = root.createChildData(this, finalName);
                 }
                 VfsUtil.saveText(child, content);
                 holder[0] = child;

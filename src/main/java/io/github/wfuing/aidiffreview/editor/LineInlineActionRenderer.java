@@ -20,8 +20,9 @@ import java.awt.geom.Rectangle2D;
 import java.util.Locale;
 
 /**
- * Real inline actions anchored at the end of a changed line. Each changed line gets its own
- * Confirm and Revert pills directly after the code, instead of a far-right button in a block header.
+ * Real inline actions anchored at the end of a contiguous changed block. Each block gets one
+ * Confirm/Revert pair directly after its last changed line, instead of a far-right button in a
+ * block header. Clicking either pill applies to the whole hunk.
  */
 public final class LineInlineActionRenderer implements EditorCustomElementRenderer {
     private static final JBColor CONFIRM_BG = new JBColor(new Color(0x1F883D), new Color(0x238636));

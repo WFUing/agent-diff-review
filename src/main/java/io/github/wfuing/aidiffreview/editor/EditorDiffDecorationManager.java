@@ -152,6 +152,14 @@ public class EditorDiffDecorationManager implements Disposable {
         EditorFactory.getInstance().addEditorFactoryListener(editorFactoryListener, this);
         EditorFactory.getInstance().getEventMulticaster().addEditorMouseListener(mouseListener, this);
         EditorFactory.getInstance().getEventMulticaster().addEditorMouseMotionListener(mouseMotionListener, this);
+        // The service may be created after editors are already open (for example from the
+        // tool window). Decorate those existing editors immediately instead of waiting for a
+        // future editorCreated event or a manual Refresh click.
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (!project.isDisposed()) {
+                refreshAll();
+            }
+        });
     }
 
     public static EditorDiffDecorationManager getInstance(Project project) {
@@ -271,10 +279,16 @@ public class EditorDiffDecorationManager implements Disposable {
                 overlay.inlays.add(inlay);
             }
 
-            // 1b. Real inline buttons at the end of this changed line.
+            // 1b. One Confirm/Revert pair at the end of the block's last line. For a
+            // deletion-only block there is no replacement line, so use its anchor line.
+            int actionLine = hunk.getCurrentEndLine() > hunk.getCurrentStartLine()
+                    ? Math.min(hunk.getCurrentEndLine() - 1, lineCount - 1)
+                    : anchorLine;
+            actionLine = Math.max(0, Math.min(actionLine, lineCount - 1));
+            int actionOffset = safeLineStartOffset(doc, actionLine);
             LineInlineActionRenderer actionRenderer = new LineInlineActionRenderer(service, file.getPath(), hunk.getIndex());
             Inlay<LineInlineActionRenderer> actionInlay = editor.getInlayModel().addAfterLineEndElement(
-                    anchorOffset,
+                    actionOffset,
                     true,
                     actionRenderer
             );

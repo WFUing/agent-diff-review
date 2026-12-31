@@ -39,6 +39,8 @@ import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.util.List;
 import java.util.Locale;
 
@@ -60,6 +62,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private static final JBColor RED = new JBColor(new Color(0xCF222E), new Color(0xF85149));
     private static final JBColor RED_SOFT = new JBColor(new Color(0xFFEBE9), new Color(0x4A2727));
     private static final JBColor NEUTRAL_BTN = new JBColor(new Color(0xF6F8FA), new Color(0x323438));
+    private static final int WIDE_LAYOUT_MIN_WIDTH = 540;
 
     private final Project project;
 
@@ -72,6 +75,7 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     private final RoundButton checkpointButton;
     private final RoundButton syncGitButton;
     private final RoundButton refreshButton;
+    private boolean wideLayout;
 
     private final Runnable serviceListener = this::reloadFromService;
 
@@ -107,6 +111,12 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
 
         add(buildHeader(zh), BorderLayout.NORTH);
         add(buildScrollableCards(), BorderLayout.CENTER);
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                applyResponsiveLayout(getWidth());
+            }
+        });
 
         wireTopActions();
         if (service != null) {
@@ -254,13 +264,15 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
             }
 
             cardsPanel.removeAll();
+            boolean wide = getWidth() >= WIDE_LAYOUT_MIN_WIDTH;
+            wideLayout = wide;
             if (!hasChanges) {
                 cardsPanel.add(Box.createVerticalStrut(26));
                 cardsPanel.add(buildEmptyState(zh));
                 cardsPanel.add(Box.createVerticalGlue());
             } else if (service != null) {
                 for (FileReviewState state : states) {
-                    cardsPanel.add(buildFileCard(state, zh));
+                    cardsPanel.add(wide ? buildFileCard(state, zh) : buildCompactFileCard(state));
                     cardsPanel.add(Box.createVerticalStrut(10));
                 }
             }
@@ -342,6 +354,42 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         card.add(buildFileFooter(state, zh), BorderLayout.SOUTH);
         card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
         return card;
+    }
+
+    /**
+     * Narrow tool-window card: only the file name/path is shown. File status, counts and actions
+     * are revealed automatically when the tool window becomes wide enough.
+     */
+    private JComponent buildCompactFileCard(FileReviewState state) {
+        RoundedPanel card = new RoundedPanel(CARD_BG, BORDER, 11);
+        card.setLayout(new BorderLayout());
+        card.setBorder(JBUI.Borders.empty(9, 11));
+        card.setAlignmentX(LEFT_ALIGNMENT);
+        JBLabel name = new JBLabel(state.getRelativePath());
+        name.setFont(name.getFont().deriveFont(Font.BOLD, 12f));
+        name.setToolTipText(state.getFilePath());
+        card.add(name, BorderLayout.CENTER);
+        card.setToolTipText(state.getFilePath());
+        card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        card.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (javax.swing.SwingUtilities.isLeftMouseButton(event)) {
+                    openFile(state);
+                }
+            }
+        });
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
+        return card;
+    }
+
+    void applyResponsiveLayout(int width) {
+        boolean wide = width >= WIDE_LAYOUT_MIN_WIDTH;
+        if (wide == wideLayout) {
+            return;
+        }
+        wideLayout = wide;
+        reloadFromService();
     }
 
     private JComponent buildFileHeader(FileReviewState state, boolean zh) {

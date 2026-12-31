@@ -19,6 +19,7 @@ import com.intellij.openapi.vfs.newvfs.events.VFileDeleteEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent;
+import io.github.wfuing.aidiffreview.editor.EditorDiffDecorationManager;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -33,6 +34,10 @@ public final class AiDiffReviewStartupActivity implements StartupActivity.DumbAw
         if (service == null) {
             return;
         }
+        // The decoration manager is a lazy project service. Instantiate it eagerly during
+        // startup so editor listeners and the service -> editor refresh bridge are always live,
+        // even if the user never opens the tool window or presses Refresh.
+        EditorDiffDecorationManager.getInstance(project);
 
         // 1. Listen to VFS events (external file changes from Codex / Claude Code / etc.)
         ApplicationManager.getApplication().getMessageBus()

@@ -8,6 +8,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import io.github.wfuing.aidiffreview.service.ReviewSessionService;
 
 import javax.swing.JButton;
+import javax.swing.JLabel;
 import java.awt.Component;
 import java.awt.Container;
 import java.io.IOException;
@@ -45,6 +46,29 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             service.flushPendingChanges();
             assertNotNull(service.getStateForPath(path));
 
+            // Default/realistic narrow sidebar: only the file path is shown on the card.
+            List<String> compactLabels = labelTexts(panel);
+            assertTrue("narrow card must show the file path: " + compactLabels,
+                    compactLabels.stream().anyMatch(t -> t.equals("ReviewWorkbenchDemo.java")));
+            assertFalse("narrow card must hide the status badge: " + compactLabels,
+                    compactLabels.stream().anyMatch(t -> t.equals("MODIFIED") || t.equals("已修改")));
+            List<String> compactButtons = buttonTexts(panel);
+            assertFalse("narrow card must hide file actions: " + compactButtons,
+                    compactButtons.contains("Save File") || compactButtons.contains("确认此文件"));
+            assertFalse("narrow card must hide file cancel actions: " + compactButtons,
+                    compactButtons.contains("Cancel File") || compactButtons.contains("取消此文件"));
+
+            // Dragging the tool window wider reveals the full card again.
+            panel.setSize(800, 600);
+            panel.applyResponsiveLayout(800);
+            List<String> wideLabels = labelTexts(panel);
+            assertTrue("wide card must show the file path: " + wideLabels,
+                    wideLabels.stream().anyMatch(t -> t.equals("ReviewWorkbenchDemo.java")));
+            assertTrue("wide card must show the file status: " + wideLabels,
+                    wideLabels.stream().anyMatch(t -> t.equals("MODIFIED") || t.equals("已修改")));
+            assertTrue("wide card must show hunk counts and +N -M statistics: " + wideLabels,
+                    wideLabels.stream().anyMatch(t -> t.contains("1 hunk(s)") || t.contains("1 处</span>")));
+
             List<String> pendingButtons = buttonTexts(panel);
             assertFalse("hunk detail buttons should stay in the main editor only: " + pendingButtons,
                     pendingButtons.contains("Confirm & Save") || pendingButtons.contains("确认保存"));
@@ -64,6 +88,26 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
         List<String> texts = new ArrayList<>();
         collectButtons(root, texts);
         return texts;
+    }
+
+    private static List<String> labelTexts(Container root) {
+        List<String> texts = new ArrayList<>();
+        collectLabels(root, texts);
+        return texts;
+    }
+
+    private static void collectLabels(Component component, List<String> texts) {
+        if (component instanceof JLabel) {
+            String text = ((JLabel) component).getText();
+            if (text != null) {
+                texts.add(text);
+            }
+        }
+        if (component instanceof Container) {
+            for (Component child : ((Container) component).getComponents()) {
+                collectLabels(child, texts);
+            }
+        }
     }
 
     private static void collectButtons(Component component, List<String> texts) {
