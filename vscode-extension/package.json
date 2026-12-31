@@ -27,7 +27,7 @@
   "main": "./dist/extension.js",
   "repository": {
     "type": "git",
-    "url": "https://github.com/WFUing/ai-diff-review.git"
+    "url": "https://github.com/WFUing/agent-diff-review.git"
   },
   "contributes": {
     "viewsContainers": {

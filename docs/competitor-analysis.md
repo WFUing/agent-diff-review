@@ -2,7 +2,7 @@
 
 调研日期：2026-12-31。数据来源：JetBrains Marketplace 搜索/插件详情 API（`plugins.jetbrains.com/api/searchPlugins`、`/api/plugins/{id}`），以及本机 CatPaw 桌面应用安装包（`/Applications/CatPaw.app`，version 1.101.0，commit `e3d1663`）的静态检查。下载量是调研时的快照，会持续变化。
 
-> **命名更新（0.1.1）**：发布准备阶段在 Marketplace 搜索到已有同名插件 `AI Diff Review`（id `29112`，插件 ID `com.contenta.ai.analysis`，调研时 311 次下载）。它不是本项目；为避免搜索混淆并结合工具无关的定位，本项目的显示名称已改为 **Agent Diff Review**。GitHub 仓库地址仍为 `WFUing/ai-diff-review`，内部插件 ID 仍为 `io.github.wfuing.ai-diff-review`。
+> **命名更新（0.1.1）**：发布准备阶段在 Marketplace 搜索到已有同名插件 `AI Diff Review`（id `29112`，插件 ID `com.contenta.ai.analysis`，调研时 311 次下载）。它不是本项目；为避免搜索混淆并结合工具无关的定位，本项目的显示名称已改为 **Agent Diff Review**。GitHub 仓库随后更名为 `WFUing/agent-diff-review`，内部插件 ID 仍为 `io.github.wfuing.ai-diff-review`。
 
 ## 1. 结论先行
 
