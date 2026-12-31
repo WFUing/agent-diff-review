@@ -32,9 +32,17 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             assertNotNull(root);
             VirtualFile file = ApplicationManager.getApplication().runWriteAction(
                     (com.intellij.openapi.util.ThrowableComputable<VirtualFile, IOException>) () -> {
-                        VirtualFile child = root.findChild("ReviewWorkbenchDemo.java");
+                        VirtualFile src = root.findChild("src");
+                        if (src == null) {
+                            src = root.createChildDirectory(this, "src");
+                        }
+                        VirtualFile demo = src.findChild("demo");
+                        if (demo == null) {
+                            demo = src.createChildDirectory(this, "demo");
+                        }
+                        VirtualFile child = demo.findChild("ReviewWorkbenchDemo.java");
                         if (child == null) {
-                            child = root.createChildData(this, "ReviewWorkbenchDemo.java");
+                            child = demo.createChildData(this, "ReviewWorkbenchDemo.java");
                         }
                         VfsUtil.saveText(child, "class ReviewWorkbenchDemo {\n    int value = 2;\n}\n");
                         return child;
@@ -46,10 +54,12 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             service.flushPendingChanges();
             assertNotNull(service.getStateForPath(path));
 
-            // Default/realistic narrow sidebar: only the file path is shown on the card.
+            // Default/realistic narrow sidebar: only the base file name is shown on the card.
             List<String> compactLabels = labelTexts(panel);
-            assertTrue("narrow card must show the file path: " + compactLabels,
+            assertTrue("narrow card must show the base file name: " + compactLabels,
                     compactLabels.stream().anyMatch(t -> t.equals("ReviewWorkbenchDemo.java")));
+            assertFalse("narrow card must not show the directory-qualified relative path: " + compactLabels,
+                    compactLabels.stream().anyMatch(t -> t.equals("src/demo/ReviewWorkbenchDemo.java")));
             assertFalse("narrow card must hide the status badge: " + compactLabels,
                     compactLabels.stream().anyMatch(t -> t.equals("MODIFIED") || t.equals("已修改")));
             List<String> compactButtons = buttonTexts(panel);
@@ -62,8 +72,8 @@ public class ReviewToolWindowPanelTest extends BasePlatformTestCase {
             panel.setSize(800, 600);
             panel.applyResponsiveLayout(800);
             List<String> wideLabels = labelTexts(panel);
-            assertTrue("wide card must show the file path: " + wideLabels,
-                    wideLabels.stream().anyMatch(t -> t.equals("ReviewWorkbenchDemo.java")));
+            assertTrue("wide card must show the full relative path including the file name: " + wideLabels,
+                    wideLabels.stream().anyMatch(t -> t.equals("src/demo/ReviewWorkbenchDemo.java")));
             assertTrue("wide card must show the file status: " + wideLabels,
                     wideLabels.stream().anyMatch(t -> t.equals("MODIFIED") || t.equals("已修改")));
             assertTrue("wide card must show hunk counts and +N -M statistics: " + wideLabels,

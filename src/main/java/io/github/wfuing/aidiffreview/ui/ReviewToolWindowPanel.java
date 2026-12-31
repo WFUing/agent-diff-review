@@ -357,15 +357,16 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
     }
 
     /**
-     * Narrow tool-window card: only the file name/path is shown. File status, counts and actions
-     * are revealed automatically when the tool window becomes wide enough.
+     * Narrow tool-window card: only the base file name is shown (no directory). File status,
+     * counts, full relative path and actions are revealed automatically when the tool window
+     * becomes wide enough.
      */
     private JComponent buildCompactFileCard(FileReviewState state) {
         RoundedPanel card = new RoundedPanel(CARD_BG, BORDER, 11);
         card.setLayout(new BorderLayout());
         card.setBorder(JBUI.Borders.empty(9, 11));
         card.setAlignmentX(LEFT_ALIGNMENT);
-        JBLabel name = new JBLabel(state.getRelativePath());
+        JBLabel name = new JBLabel(baseFileName(state));
         name.setFont(name.getFont().deriveFont(Font.BOLD, 12f));
         name.setToolTipText(state.getFilePath());
         card.add(name, BorderLayout.CENTER);
@@ -381,6 +382,12 @@ public final class ReviewToolWindowPanel extends JPanel implements Disposable {
         });
         card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
         return card;
+    }
+
+    private static String baseFileName(FileReviewState state) {
+        String relativePath = state.getRelativePath();
+        int slash = Math.max(relativePath.lastIndexOf('/'), relativePath.lastIndexOf('\\'));
+        return slash >= 0 ? relativePath.substring(slash + 1) : relativePath;
     }
 
     void applyResponsiveLayout(int width) {
